@@ -39,7 +39,7 @@ jobs:
         include:
           - { os: linux,       runner: ubuntu-22.04, preset: linux-dist }    # glibc floor
           - { os: windows,     runner: windows-2022, preset: windows-dist }
-          - { os: macos-arm64, runner: macos-14,     preset: macos-dist }    # Apple Silicon
+          - { os: macos-arm64, runner: macos-15,     preset: macos-dist }    # Apple Silicon
     steps:
       - uses: actions/checkout@v5
 
