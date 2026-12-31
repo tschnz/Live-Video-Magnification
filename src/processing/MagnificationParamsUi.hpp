@@ -40,16 +40,17 @@ inline double motionBlendToHz(double blend, double fps) {
     return -(fps / kTwoPi) * std::log(1.0 - blend);
 }
 
-// Per-mode defaults (the reference's DEFAULT_MM_*). Callers seed `captureFps` from the source.
+// Per-mode defaults (the reference's DEFAULT_MM_*, except for Color, whose filter there passes only
+// part of the gain). Callers seed `captureFps` from the source.
 inline MagUiValues defaultsFor(MagnificationMode mode) {
     MagUiValues v;
     v.mode = mode;
     switch (mode) {
     case MagnificationMode::Color:
-        v.amplification = 100;
+        v.amplification = 50;
         v.low = 0.84;
         v.high = 1.43;
-        v.levels = 3;
+        v.levels = 4;
         break;
     case MagnificationMode::Phase:
         v.amplification = 50;
