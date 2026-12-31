@@ -17,7 +17,7 @@ struct MagnificationParams {
     double coWavelength     = 0.0; // spatial cutoff wavelength (lambda_c analogue)
     double coLow            = 0.0;
     double coHigh           = 0.0;
-    double chromAttenuation = 0.0; // chrominance (Lab a,b) attenuation, colour motion frames only
+    double chromAttenuation = 0.0; // chrominance (Cr,Cb) attenuation, colour motion frames only
     int    levels           = 4;
     double framerate        = 30.0;// true capture rate (used by Color ideal filter & Riesz Butterworth)
 };
