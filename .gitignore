@@ -20,3 +20,6 @@ CMakeUserPresets.json
 
 # AppImage packaging: downloaded linuxdeploy/appimagetool cache
 /packaging/.tools/
+
+# clangd index
+/.cache/
