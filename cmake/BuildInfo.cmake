@@ -7,6 +7,10 @@ endif()
 # safe.directory: in a CI container the checkout belongs to another user.
 execute_process(COMMAND git -c safe.directory=* describe --always --dirty --exclude=*
     WORKING_DIRECTORY "${SOURCE_DIR}" OUTPUT_VARIABLE _commit OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+# The Linux CI container has no git at checkout, so its source tree has no .git.
+if (NOT _commit AND DEFINED ENV{GITHUB_SHA})
+    string(SUBSTRING "$ENV{GITHUB_SHA}" 0 7 _commit)
+endif()
 if (NOT _commit)
     set(_commit "unknown commit")
 endif()
