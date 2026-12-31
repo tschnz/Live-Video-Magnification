@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 
-# Must be set before project(). Qt 6.11 needs macOS 12.
+# Must be set before project(). Same value as in triplets/*-osx.cmake.
 if (NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS deployment version")
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "Minimum macOS deployment version")
 endif()
 
 project(LiViM VERSION 0.2.0 LANGUAGES CXX)

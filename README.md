@@ -29,7 +29,7 @@ Download a package from the [Releases](../../releases) page:
 | -------- | -------------------------------------------------- |
 | Linux    | `.deb`, `.rpm`, `.AppImage` (x86_64, glibc 2.35+)  |
 | Windows  | `.exe` installer, portable `.zip` (x86_64)         |
-| macOS    | `.dmg` (Apple Silicon)                             |
+| macOS    | `.dmg` (Apple Silicon, macOS 14+)                  |
 
 The video view needs OpenGL 3.3. The GPU engine needs a Vulkan, Direct3D 12 or Metal driver. Without
 one, LiViM runs on the CPU.
