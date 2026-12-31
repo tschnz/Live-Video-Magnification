@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <utility>
 #include <vector>
 
@@ -20,20 +21,19 @@ inline double effectiveLowBlend(double coLow) { return coLow == 0.0 ? 0.01 : coL
 void iirFilter(const cv::Mat& src, cv::Mat& dst, cv::Mat& lowpassHi, cv::Mat& lowpassLo,
                double coLow, double coHigh);
 
-// Ideal (rectangular) temporal bandpass via FFT (colour mode). `src` rows are pixels, columns are
-// successive frames; the DFT runs along each row (time). coLow/coHigh are Hz, mapped to bins
-// via the framerate. Result is min-max normalized to [0,1].
-void idealFilter(const cv::Mat& src, cv::Mat& dst, double coLow, double coHigh, double framerate);
-
-// idealFilter without the normalization.
-void idealBandpassLinear(const cv::Mat& src, cv::Mat& dst, double coLow, double coHigh,
-                         double framerate);
-
-// Matrix G with idealBandpassLinear(window) == window * G, so the GPU needs no DFT.
-cv::Mat buildIdealBandpassOperator(int width, double coLow, double coHigh, double framerate);
+// Weights for the frames of a window, oldest first, whose weighted sum is the ideally bandpassed value
+// of the newest frame. coLow/coHigh are Hz. The window is mirrored at its ends (DCT bins): with the
+// periodic window of a DFT, a frequency halfway between two bins cancels at the newest frame.
+std::vector<float> idealBandpassWeights(int frames, double coLow, double coHigh, double framerate);
 
 // Colour temporal window length: next power of two of max(2*fps, 16), roughly two seconds.
 int optimalColorBufferSize(double framerate);
+
+// Common GPUs cannot bind a storage buffer of 2 GiB or more.
+inline constexpr std::size_t kMaxColorWindowBytes = (std::size_t{1} << 31) - 4;
+
+// optimalColorBufferSize(), shortened if the window would exceed kMaxColorWindowBytes.
+int colorWindowFrames(double framerate, std::size_t valuesPerFrame);
 
 // Design an order-N digital Butterworth low-pass (denominator out_a, numerator out_b).
 // Wn is the cutoff normalized to Nyquist (0..1).

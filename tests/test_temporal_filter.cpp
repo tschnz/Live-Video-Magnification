@@ -1,5 +1,8 @@
+#include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 #include <opencv2/core.hpp>
@@ -202,79 +205,61 @@ void testButterworthOrders() {
     }
 }
 
-void testIdealFilterSingleChannel() {
-    const int rows = 2, cols = 16;
-    cv::Mat src = cv::Mat(rows, cols, CV_32FC1, cv::Scalar(100.0f));
-    cv::Mat dst;
-
-    idealFilter(src, dst, 1.0, 2.0, 10.0);
-
-    const bool sizeOk = (dst.rows == rows && dst.cols == cols);
-    const bool typeOk = (dst.type() == CV_32FC1);
-
-    double minVal, maxVal;
-    cv::minMaxLoc(dst, &minVal, &maxVal);
-    const bool inRange = (minVal >= -0.01 && maxVal <= 1.01);
-    const bool finite = (maxVal < 1e10);
-
-    check("idealFilter single-channel: size match", sizeOk, std::to_string(dst.rows) + "x" + std::to_string(dst.cols));
-    check("idealFilter single-channel: type CV_32FC1", typeOk, "type=" + std::to_string(dst.type()));
-    check("idealFilter single-channel: output in [0,1]", inRange, "min=" + std::to_string(minVal) + " max=" + std::to_string(maxVal));
-    check("idealFilter single-channel: finite", finite, "max=" + std::to_string(maxVal));
+// Response at the newest frame to exp(i*2*pi*f*t), whose phase is 0 there.
+std::complex<double> bandpassResponse(const std::vector<float>& weights, double f, double fps) {
+    std::complex<double> sum = 0.0;
+    const int n = static_cast<int>(weights.size());
+    for (int i = 0; i < n; ++i)
+        sum += static_cast<double>(weights[i]) * std::polar(1.0, 2.0 * CV_PI * f / fps * (i - n + 1));
+    return sum;
 }
 
-void testIdealFilterMultiChannel() {
-    const int rows = 2, cols = 16;
-    cv::Mat src = cv::Mat(rows, cols, CV_32FC3);
-    cv::randu(src, -50.0, 50.0);
-
-    cv::Mat dst;
-    idealFilter(src, dst, 1.0, 2.0, 10.0);
-
-    const bool sizeOk = (dst.rows == rows && dst.cols == cols && dst.channels() == 3);
-    double minVal, maxVal;
-    cv::minMaxLoc(dst, &minVal, &maxVal);
-    const bool inRange = (minVal >= -0.01 && maxVal <= 1.01);
-
-    check("idealFilter multi-channel: size and channels", sizeOk,
-          std::to_string(dst.rows) + "x" + std::to_string(dst.cols) + "x" + std::to_string(dst.channels()));
-    check("idealFilter multi-channel: output normalized", inRange,
-          "min=" + std::to_string(minVal) + " max=" + std::to_string(maxVal));
+void testIdealBandpassResponse() {
+    const double low = 0.84, high = 1.43;
+    for (const double fps : {24.0, 25.0, 29.97, 60.0, 240.0}) {
+        const auto w = idealBandpassWeights(optimalColorBufferSize(fps), low, high, fps);
+        double minGain = 1e9, maxGain = 0.0, maxPhase = 0.0;
+        for (double f = low + 0.1; f <= high - 0.05; f += 0.01) {
+            const std::complex<double> r = bandpassResponse(w, f, fps);
+            minGain = std::min(minGain, std::abs(r));
+            maxGain = std::max(maxGain, std::abs(r));
+            maxPhase = std::max(maxPhase, std::fabs(std::arg(r)) * 180.0 / CV_PI);
+        }
+        const double dc = std::abs(bandpassResponse(w, 0.0, fps));
+        const double slow = std::abs(bandpassResponse(w, 0.2, fps));
+        const double fast = std::abs(bandpassResponse(w, 5.0, fps));
+        char detail[160];
+        std::snprintf(detail, sizeof(detail),
+                      "%.2f fps: gain %.2f..%.2f, phase <= %.0f deg, dc %.1e, 0.2 Hz %.2f, 5 Hz %.2f",
+                      fps, minGain, maxGain, maxPhase, dc, slow, fast);
+        check("idealBandpassWeights response",
+              minGain > 0.9 && maxGain < 1.3 && maxPhase < 50.0 && dc < 1e-6 && slow < 0.2 && fast < 0.2,
+              detail);
+    }
 }
 
-void testIdealFilterCoLowFloor() {
-    const int rows = 2, cols = 16;
-    cv::Mat src(rows, cols, CV_32FC1);
-    for (int y = 0; y < rows; ++y)
-        for (int x = 0; x < cols; ++x)
-            src.at<float>(y, x) =
-                100.0f + 40.0f * static_cast<float>(std::sin(2.0 * CV_PI * 2.0 * x / cols));
-    cv::Mat dst;
+void testIdealBandpassEdgeCases() {
+    const auto narrow = idealBandpassWeights(64, 1.0, 1.1, 30.0);
+    const double gain = std::abs(bandpassResponse(narrow, 1.05, 30.0));
+    check("idealBandpassWeights band narrower than a bin", gain > 0.5, "gain=" + std::to_string(gain));
 
-    idealFilter(src, dst, 0.0, 2.0, 10.0);
+    // Every frequency but DC passes, so the newest frame keeps all but the window mean.
+    const auto full = idealBandpassWeights(64, 0.0, 15.0, 30.0);
+    check("idealBandpassWeights full band",
+          closeEnough(full.back(), 1.0 - 1.0 / 64, 1e-6) && closeEnough(full.front(), -1.0 / 64, 1e-6),
+          "newest=" + std::to_string(full.back()) + " oldest=" + std::to_string(full.front()));
 
-    double minVal, maxVal;
-    cv::minMaxLoc(dst, &minVal, &maxVal);
-    const bool finite = (maxVal < 1e10);
-    const bool nonZero = (maxVal > 0.0);
-
-    check("idealFilter coLow=0 floored: finite output", finite, "max=" + std::to_string(maxVal));
-    check("idealFilter coLow=0 floored: non-zero output", nonZero, "max=" + std::to_string(maxVal));
+    const auto single = idealBandpassWeights(1, 0.84, 1.43, 30.0);
+    check("idealBandpassWeights single frame", single.size() == 1 && single[0] == 0.0f, "no output");
 }
 
-void testIdealFilterBadFramerate() {
-    const int rows = 2, cols = 16;
-    cv::Mat src = cv::Mat(rows, cols, CV_32FC1, cv::Scalar(100.0f));
-    cv::Mat dst;
-
-    idealFilter(src, dst, 1.0, 2.0, -10.0);
-
-    double minVal, maxVal;
-    cv::minMaxLoc(dst, &minVal, &maxVal);
-    const bool finite = (minVal > -1e10 && maxVal < 1e10);
-
-    check("idealFilter bad framerate: valid output", finite,
-          "min=" + std::to_string(minVal) + " max=" + std::to_string(maxVal));
+void testColorWindowFrames() {
+    check("colorWindowFrames keeps two seconds", colorWindowFrames(30.0, 240 * 135 * 3) == 64, "64 frames");
+    const std::size_t values = 960u * 540u * 3u;
+    const int capped = colorWindowFrames(1000.0, values);
+    check("colorWindowFrames respects the buffer limit",
+          capped < 2048 && capped * values * sizeof(float) <= kMaxColorWindowBytes,
+          std::to_string(capped) + " frames");
 }
 
 void testRieszTemporalFilterCtor() {
@@ -421,37 +406,6 @@ void testRieszTemporalFilterMultiLevel() {
           "actual " + std::to_string(cos(result1).rows) + "x" + std::to_string(cos(result1).cols));
 }
 
-void testIdealBandpassOperator() {
-    const double coLow = 0.84, coHigh = 1.43, fps = 30.0;
-    for (int w : {16, 64}) {
-        const int npix = 200;
-        cv::Mat window(npix, w, CV_32FC1);
-        cv::RNG rng(1234 + static_cast<unsigned>(w));
-        rng.fill(window, cv::RNG::UNIFORM, 0.f, 255.f);
-
-        cv::Mat ref;
-        idealBandpassLinear(window, ref, coLow, coHigh, fps);
-        const cv::Mat op = buildIdealBandpassOperator(w, coLow, coHigh, fps);
-        cv::Mat viaGemm;
-        cv::gemm(window, op, 1.0, cv::noArray(), 0.0, viaGemm);
-
-        cv::Mat diff, refAbs;
-        cv::absdiff(viaGemm, ref, diff);
-        refAbs = cv::abs(ref);
-        double maxDiff = 0.0, refMax = 0.0;
-        cv::minMaxLoc(diff, nullptr, &maxDiff);
-        cv::minMaxLoc(refAbs, nullptr, &refMax);
-        const double relErr = refMax > 1e-6 ? maxDiff / refMax : maxDiff;
-
-        check("bandpass operator is w x w CV_32FC1 (w=" + std::to_string(w) + ")",
-              op.rows == w && op.cols == w && op.type() == CV_32FC1, "shape");
-        check("gemm(window, G) == idealBandpassLinear(window) (w=" + std::to_string(w) + ")",
-              relErr < 1e-3, "rel max-abs diff = " + std::to_string(relErr));
-        check("bandpass operator finite (w=" + std::to_string(w) + ")",
-              cv::checkRange(op) && cv::checkRange(viaGemm), "no NaN/Inf");
-    }
-}
-
 } // namespace
 
 int main() {
@@ -472,11 +426,9 @@ int main() {
     testButterworthOrders();
     std::printf("\n");
 
-    testIdealFilterSingleChannel();
-    testIdealFilterMultiChannel();
-    testIdealFilterCoLowFloor();
-    testIdealFilterBadFramerate();
-    testIdealBandpassOperator();
+    testIdealBandpassResponse();
+    testIdealBandpassEdgeCases();
+    testColorWindowFrames();
     std::printf("\n");
 
     testRieszTemporalFilterCtor();

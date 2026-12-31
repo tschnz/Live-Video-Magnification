@@ -298,8 +298,8 @@ endif()
 
 foreach(_test
         chain_boundaries complexmat core_primitives export_formats gpu_probe
-        magnification_equivalence magnification_params playback_lossless spatial_filter
-        status_health temporal_filter wgpu_ops)
+        magnification_equivalence magnification_gain magnification_params playback_lossless
+        spatial_filter status_health temporal_filter wgpu_ops)
     add_executable(test_${_test} tests/test_${_test}.cpp)
     target_link_libraries(test_${_test} PRIVATE livim_testable)
     add_test(NAME ${_test} COMMAND test_${_test})

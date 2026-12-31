@@ -15,52 +15,36 @@ void iirFilter(const cv::Mat& src, cv::Mat& dst, cv::Mat& lowpassHi, cv::Mat& lo
     cv::subtract(lowpassHi, lowpassLo, dst);
 }
 
-namespace {
-
-// Hz -> DFT bin index; bins between the cutoffs pass.
-void createIdealBandpassFilter(cv::Mat& filter, double coLow, double coHigh, double framerate) {
-    const double width = filter.cols;
-    const double fl = 2.0 * coLow * width / framerate;
-    const double fh = 2.0 * coHigh * width / framerate;
-    for (int y = 0; y < filter.rows; ++y) {
-        float* row = filter.ptr<float>(y);
-        for (int x = 0; x < filter.cols; ++x) row[x] = (x >= fl && x <= fh) ? 1.f : 0.f;
-    }
-}
-
-} // namespace
-
-void idealBandpassLinear(const cv::Mat& src, cv::Mat& dst, double coLow, double coHigh,
-                         double framerate) {
-    if (coLow == 0.0) coLow += 0.01;
+std::vector<float> idealBandpassWeights(int frames, double coLow, double coHigh, double framerate) {
     if (framerate <= 0.0) framerate = 30.0;
+    const double binsPerHz = 2.0 * frames / framerate;
+    int first = static_cast<int>(std::ceil(coLow * binsPerHz));
+    int last = static_cast<int>(std::floor(coHigh * binsPerHz));
+    // A band narrower than the bin spacing can miss every bin.
+    if (first > last) first = last = static_cast<int>(std::lround((coLow + coHigh) / 2.0 * binsPerHz));
+    first = std::max(first, 1);
+    last = std::min(last, frames - 1);
 
-    const int channelNrs = src.channels();
-    std::vector<cv::Mat> channels(channelNrs);
-    cv::split(src, channels);
+    std::vector<float> weights(static_cast<std::size_t>(frames), 0.0f);
+    if (first > last) return weights;
 
-    for (int c = 0; c < channelNrs; ++c) {
-        cv::Mat spectrum;
-        cv::dft(channels[c], spectrum, cv::DFT_ROWS | cv::DFT_SCALE);
-        cv::Mat mask(spectrum.size(), spectrum.type());
-        createIdealBandpassFilter(mask, coLow, coHigh, framerate);
-        cv::mulSpectrums(spectrum, mask, spectrum, cv::DFT_ROWS);
-        cv::idft(spectrum, channels[c], cv::DFT_ROWS | cv::DFT_SCALE);
-    }
-
-    cv::merge(channels, dst);
+    // Sum of cos(pi * k * age / frames) over the passing bins k.
+    auto cosineSum = [&](int age) {
+        if (age == 0) return static_cast<double>(last - first + 1);
+        const double half = CV_PI * age / (2.0 * frames);
+        return (std::sin((2 * last + 1) * half) - std::sin((2 * first - 1) * half)) /
+               (2.0 * std::sin(half));
+    };
+    for (int age = 0; age < frames; ++age)
+        weights[static_cast<std::size_t>(frames - 1 - age)] =
+            static_cast<float>((cosineSum(age) + cosineSum(age + 1)) / frames);
+    return weights;
 }
 
-void idealFilter(const cv::Mat& src, cv::Mat& dst, double coLow, double coHigh, double framerate) {
-    idealBandpassLinear(src, dst, coLow, coHigh, framerate);
-    cv::normalize(dst, dst, 0, 1, cv::NORM_MINMAX);
-}
-
-cv::Mat buildIdealBandpassOperator(int width, double coLow, double coHigh, double framerate) {
-    cv::Mat identity = cv::Mat::eye(width, width, CV_32FC1);
-    cv::Mat op;
-    idealBandpassLinear(identity, op, coLow, coHigh, framerate);
-    return op;
+int colorWindowFrames(double framerate, std::size_t valuesPerFrame) {
+    const std::size_t fits = kMaxColorWindowBytes / (valuesPerFrame * sizeof(float));
+    return static_cast<int>(
+        std::min(static_cast<std::size_t>(optimalColorBufferSize(framerate)), std::max<std::size_t>(fits, 2)));
 }
 
 int optimalColorBufferSize(double framerate) {

@@ -333,11 +333,6 @@ namespace {
 struct WindowParams {
     std::uint32_t plen, cap, colOrW, head;
 };
-struct NormGainParams {
-    std::uint32_t plen, w;
-    float amp, p0;
-};
-
 } // namespace
 
 void windowPush(WgpuRecorder& r, const WgpuMat& src, WgpuMat& window, int plen, int cap, int col) {
@@ -346,30 +341,12 @@ void windowPush(WgpuRecorder& r, const WgpuMat& src, WgpuMat& window, int plen, 
                        static_cast<std::size_t>(plen));
 }
 
-void windowGemm(WgpuRecorder& r, const WgpuMat& window, const WgpuMat& G, WgpuMat& filtered,
-                int plen, int cap, int w, int head) {
+void windowSum(WgpuRecorder& r, const WgpuMat& window, const WgpuMat& weights, WgpuMat& outCol,
+               int plen, int cap, int w, int head) {
+    assert(weights.elemCount() == static_cast<std::size_t>(w));
     const WindowParams p{u32(plen), u32(cap), u32(w), u32(head)};
-    const std::uint32_t rows = WgpuRecorder::groups2d(plen);
-    r.dispatch(WgpuKernel::WindowGemm, {window.buf, G.buf, filtered.buf}, &p, sizeof(p),
-               WgpuRecorder::groups2d(w), std::min(rows, kMaxGroups),
-               (rows + kMaxGroups - 1) / kMaxGroups);
-}
-
-void minmax(WgpuRecorder& r, const WgpuMat& src, std::size_t count, WgpuMat& partial,
-            WgpuMat& pair) {
-    const std::uint32_t groups = WgpuRecorder::groups1d(count);
-    assert(partial.elemCount() >= static_cast<std::size_t>(groups) * 2);
-    const Size2Params p1{u32(count), 0, 0, 0};
-    r.dispatchElements(WgpuKernel::MinmaxPartial, {src.buf, partial.buf}, &p1, sizeof(p1), count);
-    const Size2Params p2{groups, 0, 0, 0};
-    r.dispatch(WgpuKernel::MinmaxFinal, {partial.buf, pair.buf}, &p2, sizeof(p2), 1);
-}
-
-void normalizeGainCol(WgpuRecorder& r, const WgpuMat& filtered, const WgpuMat& pair,
-                      WgpuMat& outCol, int plen, int w, float amp) {
-    const NormGainParams p{u32(plen), u32(w), amp, 0.0f};
-    r.dispatchElements(WgpuKernel::NormalizeGainCol, {filtered.buf, pair.buf, outCol.buf}, &p,
-                       sizeof(p), static_cast<std::size_t>(plen));
+    r.dispatchElements(WgpuKernel::WindowSum, {window.buf, weights.buf, outCol.buf}, &p, sizeof(p),
+                       static_cast<std::size_t>(plen));
 }
 
 void pyrUpPlain(WgpuRecorder& r, const WgpuMat& src, WgpuMat& dst) {
@@ -387,19 +364,6 @@ void resizeBilinear(WgpuRecorder& r, const WgpuMat& src, WgpuMat& dst) {
                        u32(dst.channels), 0, 0, 0};
     r.dispatch(WgpuKernel::ResizeBilinear, {src.buf, dst.buf}, &p, sizeof(p),
                WgpuRecorder::groups2d(dst.cols), WgpuRecorder::groups2d(dst.rows));
-}
-
-void addF32(WgpuRecorder& r, const WgpuMat& a, const WgpuMat& b, WgpuMat& out) {
-    assert(a.elemCount() == b.elemCount() && a.elemCount() == out.elemCount());
-    const Size2Params p{u32(a.elemCount()), 0, 0, 0};
-    r.dispatchElements(WgpuKernel::AddF32, {a.buf, b.buf, out.buf}, &p, sizeof(p), a.elemCount());
-}
-
-void packNormalize8u(WgpuRecorder& r, const WgpuMat& src, const WgpuMat& pair, WgpuMat& dst8u) {
-    assert(src.elemCount() == dst8u.elemCount() && dst8u.depth == WgpuDepth::U8);
-    const Size2Params p{u32(src.elemCount()), 0, 0, 0};
-    r.dispatchElements(WgpuKernel::PackNormalize8u, {src.buf, pair.buf, dst8u.buf}, &p, sizeof(p),
-                       (src.elemCount() + 3) / 4);
 }
 
 } // namespace wgpu_ops

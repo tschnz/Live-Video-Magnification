@@ -37,14 +37,9 @@ constexpr KernelSource kKernels[] = {
     {"riesz_collapse_step", wgsl::riesz_collapse_step},
     {"riesz_finalize_ycc", wgsl::riesz_finalize_ycc},
     {"window_push", wgsl::window_push},
-    {"window_gemm", wgsl::window_gemm},
-    {"minmax_partial", wgsl::minmax_partial},
-    {"minmax_final", wgsl::minmax_final},
-    {"normalize_gain_col", wgsl::normalize_gain_col},
+    {"window_sum", wgsl::window_sum},
     {"pyrup_plain", wgsl::pyrup_plain},
     {"resize_bilinear", wgsl::resize_bilinear},
-    {"add_f32", wgsl::add_f32},
-    {"pack_normalize_8u", wgsl::pack_normalize_8u},
 };
 static_assert(sizeof(kKernels) / sizeof(kKernels[0]) == static_cast<int>(WgpuKernel::kCount_),
               "kernel table out of sync with the WgpuKernel enum");

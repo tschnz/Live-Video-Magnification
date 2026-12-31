@@ -145,69 +145,6 @@ void testLaplacianPyramid() {
     }
 }
 
-void testTemporalWindow() {
-    std::printf("\nimg2tempMat / tempMat2img:\n");
-
-    {
-        cv::Mat frame = makeSyntheticFrame(0, cv::Size(8, 8));
-        cv::Mat dst;
-        img2tempMat(frame, dst, 2);
-
-        check(dst.cols == 1, "img2tempMat", "first frame -> 1 column");
-        check(dst.rows == 64, "img2tempMat", "first frame -> (H*W=64) rows");
-    }
-
-    {
-        cv::Mat frame1 = makeSyntheticFrame(0, cv::Size(8, 8));
-        cv::Mat frame2 = makeSyntheticFrame(1, cv::Size(8, 8));
-        cv::Mat dst;
-        img2tempMat(frame1, dst, 2);
-        img2tempMat(frame2, dst, 2);
-
-        check(dst.cols == 2, "img2tempMat", "second frame -> 2 columns");
-    }
-
-    {
-        cv::Mat frame1 = makeSyntheticFrame(0, cv::Size(8, 8));
-        cv::Mat frame2 = makeSyntheticFrame(1, cv::Size(8, 8));
-        cv::Mat frame3 = makeSyntheticFrame(2, cv::Size(8, 8));
-        cv::Mat dst;
-        img2tempMat(frame1, dst, 2);
-        img2tempMat(frame2, dst, 2);
-        img2tempMat(frame3, dst, 2);
-
-        check(dst.cols == 2, "img2tempMat", "third frame with maxImages=2 -> 2 columns (trimmed)");
-    }
-
-    {
-        cv::Mat frame1 = makeSyntheticFrame(0, cv::Size(8, 8));
-        cv::Mat frame2 = makeSyntheticFrame(1, cv::Size(8, 8));
-        cv::Mat frame3 = makeSyntheticFrame(2, cv::Size(8, 8));
-        cv::Mat dst;
-        img2tempMat(frame1, dst, 0);
-        img2tempMat(frame2, dst, 0);
-        img2tempMat(frame3, dst, 0);
-
-        check(dst.cols == 3, "img2tempMat", "maxImages=0 -> 3 columns (no trim)");
-    }
-
-    {
-        cv::Mat frame1 = makeSyntheticFrame(0, cv::Size(8, 8));
-        cv::Mat frame2 = makeSyntheticFrame(1, cv::Size(8, 8));
-        cv::Mat frame3 = makeSyntheticFrame(2, cv::Size(8, 8));
-        cv::Mat dst;
-        img2tempMat(frame1, dst, 4);
-        img2tempMat(frame2, dst, 4);
-        img2tempMat(frame3, dst, 4);
-
-        cv::Mat extracted;
-        tempMat2img(dst, 1, cv::Size(8, 8), extracted);
-
-        check(extracted.size() == cv::Size(8, 8), "tempMat2img", "column extraction -> 8x8");
-        check(extracted.type() == CV_32FC1, "tempMat2img", "type preserved");
-    }
-}
-
 void testSubsample() {
     std::printf("\nsubsample:\n");
 
@@ -431,7 +368,6 @@ int main() {
     testCalculateMaxLevels();
     testGaussianPyramid();
     testLaplacianPyramid();
-    testTemporalWindow();
     testSubsample();
     testInjectZerosEven();
     testRieszPyramidLevel();

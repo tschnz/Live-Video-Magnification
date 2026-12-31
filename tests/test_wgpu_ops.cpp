@@ -504,60 +504,41 @@ void testRieszCvtAndFinalize(WgpuContext& ctx, cv::RNG& rng) {
     check(mx <= 1.0, "rieszFinalizeYcc", detail);
 }
 
-void testColorBandpass(WgpuContext& ctx, cv::RNG& rng) {
-    const int rows = 12, cols = 9, ch = 3;
-    const double fps = 8.0; // a 16-frame window
-    const int cap = optimalColorBufferSize(fps);
-    const double coLow = 0.5, coHigh = 2.0, amp = 3.0;
+void testWindowSum(WgpuContext& ctx, cv::RNG& rng) {
+    const int rows = 12, cols = 9, ch = 3, cap = 16;
     const int plen = rows * cols * ch;
 
     WgpuMat window = ctx.createMat(plen, cap, 1);
-    WgpuMat filtered = ctx.createMat(plen, cap, 1);
     WgpuMat outCol = ctx.createMat(rows, cols, ch);
-    WgpuMat partial = ctx.createMat(static_cast<int>(WgpuRecorder::groups1d(
-                                        static_cast<std::size_t>(plen) * cap)) * 2, 1, 1);
-    WgpuMat pair = ctx.createMat(2, 1, 1);
-    std::vector<WgpuMat> gByWidth(cap + 1);
-
-    cv::Mat cpuWindow;
+    std::vector<cv::Mat> frames;
     int count = 0, head = 0;
     double worst = 0.0;
     for (int frame = 0; frame < cap + 6; ++frame) {
-        cv::Mat smallest = randomF32(rows, cols, ch, rng, 0.0f, 255.0f);
-        img2tempMat(smallest, cpuWindow, cap);
-
+        frames.push_back(randomF32(rows, cols, ch, rng, 0.0f, 255.0f));
         int col;
         if (count < cap) col = count++;
         else { col = head; head = (head + 1) % cap; }
-        WgpuMat gsm;
-        wgpuUpload(ctx, smallest, gsm);
+
+        const cv::Mat weights = randomF32(1, count, 1, rng, -1.0f, 1.0f);
+        cv::Mat ref = cv::Mat::zeros(rows, cols, CV_32FC(ch));
+        for (int i = 0; i < count; ++i)
+            cv::scaleAdd(frames[frames.size() - count + i], weights.at<float>(i), ref, ref);
+
+        WgpuMat gframe, gweights;
+        wgpuUpload(ctx, frames.back(), gframe);
+        wgpuUpload(ctx, weights, gweights);
         WgpuRecorder rec(ctx);
-        wgpu_ops::windowPush(rec, gsm, window, plen, cap, col);
-        if (count < 2) { rec.submit(); continue; }
-
-        const int w = count;
-        if (gByWidth[w].empty()) {
-            const cv::Mat op = buildIdealBandpassOperator(w, coLow, coHigh, fps);
-            wgpuUpload(ctx, op, gByWidth[w]);
-        }
-        wgpu_ops::windowGemm(rec, window, gByWidth[w], filtered, plen, cap, w, head);
-        wgpu_ops::minmax(rec, filtered, static_cast<std::size_t>(plen) * w, partial, pair);
-        wgpu_ops::normalizeGainCol(rec, filtered, pair, outCol, plen, w, static_cast<float>(amp));
+        wgpu_ops::windowPush(rec, gframe, window, plen, cap, col);
+        wgpu_ops::windowSum(rec, window, gweights, outCol, plen, cap, count, head);
         rec.submit();
-
-        cv::Mat refFilt, refCol;
-        idealFilter(cpuWindow, refFilt, coLow, coHigh, fps);
-        refFilt.convertTo(refFilt, -1, amp);
-        tempMat2img(refFilt, refFilt.cols - 1, {cols, rows}, refCol);
         cv::Mat got;
         wgpuDownload(ctx, outCol, got);
-        worst = std::max(worst, maxAbsDiff(refCol, got.reshape(ch)));
+        worst = std::max(worst, maxAbsDiff(ref, got));
     }
-    char detail[128];
-    std::snprintf(detail, sizeof(detail),
-                  "ring+gemm+normalize matches idealFilter chain over %d frames (maxAbsDiff=%.3g)",
+    char detail[96];
+    std::snprintf(detail, sizeof(detail), "ring matches scaleAdd over %d frames (maxAbsDiff=%.3g)",
                   cap + 6, worst);
-    check(worst < 1e-4, "colorBandpass", detail);
+    check(worst < 1e-2, "windowSum", detail);
 }
 
 void testPyrUpPlainAndResize(WgpuContext& ctx, cv::RNG& rng) {
@@ -596,66 +577,23 @@ void testPyrUpPlainAndResize(WgpuContext& ctx, cv::RNG& rng) {
     }
 }
 
-void testAddPackNormalize(WgpuContext& ctx, cv::RNG& rng) {
-    const int rows = 43, cols = 37;
-    cv::Mat a = randomF32(rows, cols, 3, rng, 0.0f, 255.0f);
-    cv::Mat b = randomF32(rows, cols, 3, rng, -80.0f, 80.0f);
-    cv::Mat sum, ref8;
-    cv::add(a, b, sum);
-    double mn = 0.0, mx = 0.0;
-    cv::minMaxLoc(sum.reshape(1), &mn, &mx);
-    const double range = mx - mn;
-    const double scale = range > 1e-6 ? 255.0 / range : 1.0;
-    const double offset = range > 1e-6 ? -mn * 255.0 / range : 0.0;
-    sum.convertTo(ref8, CV_8UC3, scale, offset);
-
-    WgpuMat ga, gb, gsum = ctx.createMat(rows, cols, 3);
-    wgpuUpload(ctx, a, ga);
-    wgpuUpload(ctx, b, gb);
-    WgpuMat partial = ctx.createMat(static_cast<int>(WgpuRecorder::groups1d(gsum.elemCount())) * 2, 1, 1);
-    WgpuMat pair = ctx.createMat(2, 1, 1);
-    WgpuMat out8 = ctx.createMat(rows, cols, 3, WgpuDepth::U8);
-    WgpuRecorder rec(ctx);
-    wgpu_ops::addF32(rec, ga, gb, gsum);
-    wgpu_ops::minmax(rec, gsum, gsum.elemCount(), partial, pair);
-    wgpu_ops::packNormalize8u(rec, gsum, pair, out8);
-    rec.submit();
-    cv::Mat got8;
-    wgpuDownload(ctx, out8, got8);
-    cv::Mat diff;
-    cv::absdiff(ref8.reshape(1), got8.reshape(1), diff);
-    double dmx = 0.0;
-    cv::minMaxLoc(diff, nullptr, &dmx);
-    char detail[128];
-    std::snprintf(detail, sizeof(detail), "matches add+minMaxLoc+convertTo within 1 LSB (max=%g)", dmx);
-    check(dmx <= 1.0, "packNormalize8u", detail);
-}
-
 // WebGPU allows 65535 workgroups per dimension, which is 16.8M elements in one row of groups. A 4K
 // colour frame has 24.9M.
 void testLargeDispatch(WgpuContext& ctx) {
-    const int rows = 2160, cols = 3840;
-    cv::Mat a(rows, cols, CV_32FC3), b(rows, cols, CV_32FC3, cv::Scalar::all(1.0));
-    cv::randu(a, 0.0, 100.0);
-    a.at<cv::Vec3f>(rows - 1, cols - 1)[2] = 500.0f;
+    cv::Mat src(2160, 3840, CV_8UC3), ref;
+    cv::randu(src, 0, 256);
+    src.convertTo(ref, CV_32F, 1.0 / 255.0);
 
-    WgpuMat ga, gb;
-    wgpuUpload(ctx, a, ga);
-    wgpuUpload(ctx, b, gb);
-    WgpuMat sum = ctx.createMat(rows, cols, 3);
-    WgpuMat partial =
-        ctx.createMat(static_cast<int>(WgpuRecorder::groups1d(sum.elemCount())) * 2, 1, 1);
-    WgpuMat pair = ctx.createMat(2, 1, 1);
+    WgpuMat gsrc;
+    wgpuUpload(ctx, src, gsrc);
+    WgpuMat dst = ctx.createMat(src.rows, src.cols, 3);
     WgpuRecorder rec(ctx);
-    wgpu_ops::addF32(rec, ga, gb, sum);
-    wgpu_ops::minmax(rec, sum, sum.elemCount(), partial, pair);
+    wgpu_ops::cvt8uToF32(rec, gsrc, dst, 1.0f / 255.0f);
     rec.submit();
 
-    cv::Mat gotSum, gotPair;
-    const bool read = wgpuDownload(ctx, sum, gotSum) && wgpuDownload(ctx, pair, gotPair);
-    check(read && maxAbsDiff(a + b, gotSum) < 1e-4, "largeDispatch", "4K colour add");
-    check(read && gotPair.reshape(1).at<float>(1) == 501.0f, "largeDispatch",
-          "4K colour maximum in the last element");
+    cv::Mat got;
+    check(wgpuDownload(ctx, dst, got) && maxAbsDiff(ref, got) < 1e-6, "largeDispatch",
+          "4K colour frame converts completely");
 }
 
 void testRoundTrip(WgpuContext& ctx, cv::RNG& rng) {
@@ -680,10 +618,10 @@ void testRoundTrip(WgpuContext& ctx, cv::RNG& rng) {
 // inside Dawn.
 void testConcurrentSubmitAndReadback(WgpuContext& ctx) {
     constexpr int kFrames = 600;
-    cv::Mat srcA(72, 96, CV_32FC1, cv::Scalar(0.25f));
+    cv::Mat srcA(72, 96, CV_8UC1, cv::Scalar(64));
     cv::Mat srcB(72, 96, CV_32FC1, cv::Scalar(0.5f));
     cv::Mat ref;
-    cv::add(srcA, srcB, ref);
+    srcA.convertTo(ref, CV_32F);
 
     WgpuMat gA, gB, out;
     wgpuUpload(ctx, srcA, gA);
@@ -707,7 +645,7 @@ void testConcurrentSubmitAndReadback(WgpuContext& ctx) {
 
     for (int i = 0; i < kFrames; ++i) {
         WgpuRecorder rec(ctx);
-        wgpu_ops::addF32(rec, gA, gB, out);
+        wgpu_ops::cvt8uToF32(rec, gA, out, 1.0f);
         rec.submit();
     }
     cv::Mat last;
@@ -755,9 +693,8 @@ int main() {
     testRieszAmplify(ctx, rng);
     testRieszCollapse(ctx, rng);
     testRieszCvtAndFinalize(ctx, rng);
-    testColorBandpass(ctx, rng);
+    testWindowSum(ctx, rng);
     testPyrUpPlainAndResize(ctx, rng);
-    testAddPackNormalize(ctx, rng);
     testRoundTrip(ctx, rng);
     testLargeDispatch(ctx);
     testConcurrentSubmitAndReadback(ctx);

@@ -16,7 +16,7 @@ Footage: [AVUM shaker testing](https://www.esa.int/ESA_Multimedia/Videos/2018/11
 - Three magnification algorithms:
   - **Motion (Laplace)** - Laplacian pyramid + temporal IIR bandpass; classic Eulerian motion.
   - **Motion (Phase)** - phase-based on a Riesz pyramid + Butterworth bandpass; less noise.
-  - **Color** - Gaussian pyramid + ideal FFT bandpass over a rolling window (e.g. blood flow).
+  - **Color** - Gaussian pyramid + ideal bandpass over a rolling window (e.g. blood flow).
 - **Videos**: Frame-accurate timeline (scrub, in/out trim, loop) and manual playback speed control.
 - **Cameras**: Capture via V4L2, Media Foundation, AVFoundation.
 - **Comparison views**: processed, original, side-by-side, top/bottom - synced to the same frame.

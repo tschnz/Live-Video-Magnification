@@ -5,7 +5,7 @@
 namespace livim {
 
 // Laplace = Laplacian pyramid + IIR bandpass (Eulerian motion), Phase = phase-based (Riesz pyramid +
-// Butterworth), Color = Gaussian pyramid + ideal FFT bandpass. None = internal bypass, not a GUI
+// Butterworth), Color = Gaussian pyramid + ideal bandpass. None = internal bypass, not a GUI
 // choice. The first three values are kept in lock-step with the GUI mode combo's item order.
 enum class MagnificationMode { Laplace, Phase, Color, None };
 

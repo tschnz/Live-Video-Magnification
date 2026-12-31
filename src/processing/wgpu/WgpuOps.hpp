@@ -122,22 +122,13 @@ void rieszFinalizeYcc(WgpuRecorder& r, const WgpuMat& magY, const WgpuMat& cr, c
 
 void windowPush(WgpuRecorder& r, const WgpuMat& src, WgpuMat& window, int plen, int cap, int col);
 
-void windowGemm(WgpuRecorder& r, const WgpuMat& window, const WgpuMat& G, WgpuMat& filtered,
-                int plen, int cap, int w, int head);
-
-void minmax(WgpuRecorder& r, const WgpuMat& src, std::size_t count, WgpuMat& partial,
-            WgpuMat& pair);
-
-void normalizeGainCol(WgpuRecorder& r, const WgpuMat& filtered, const WgpuMat& pair,
-                      WgpuMat& outCol, int plen, int w, float amp);
+// `weights` holds one factor per frame, oldest first; w frames are filled and head is the oldest.
+void windowSum(WgpuRecorder& r, const WgpuMat& window, const WgpuMat& weights, WgpuMat& outCol,
+               int plen, int cap, int w, int head);
 
 void pyrUpPlain(WgpuRecorder& r, const WgpuMat& src, WgpuMat& dst);
 
 void resizeBilinear(WgpuRecorder& r, const WgpuMat& src, WgpuMat& dst);
-
-void addF32(WgpuRecorder& r, const WgpuMat& a, const WgpuMat& b, WgpuMat& out);
-
-void packNormalize8u(WgpuRecorder& r, const WgpuMat& src, const WgpuMat& pair, WgpuMat& dst8u);
 
 } // namespace wgpu_ops
 

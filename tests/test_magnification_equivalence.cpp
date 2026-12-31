@@ -175,7 +175,7 @@ int main() {
     }
 
     const std::vector<cv::Size> sizes = {{192, 144}, {161, 121}};
-    // Longer than the 64-frame colour window, so the GPU's full-window path runs too.
+    // Longer than the 64-frame colour window, so the ring buffer wraps.
     const int nframes = 80;
 
     bool ok = true;

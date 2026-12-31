@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <deque>
 #include <memory>
 #include <vector>
 
@@ -45,8 +47,8 @@ struct MotionState {
 };
 
 struct ColorState {
-    cv::Mat window; // rolling temporal window of the smallest Gaussian level, one column per frame
-    void reset() { window = cv::Mat(); }
+    std::deque<cv::Mat> window; // smallest Gaussian level of the last frames, oldest first
+    void reset() { window.clear(); }
 };
 
 struct RieszState {
@@ -154,42 +156,33 @@ inline bool magnifyMotion(const cv::Mat& in8u, const MagnificationParams& p, int
     return true;
 }
 
-// Colour (reference colorMagnify: Gaussian + ideal FFT bandpass).
+// Colour (reference colorMagnify: Gaussian + ideal bandpass). Every step is linear per channel, so a
+// YCrCb round trip would not change the result.
 inline bool magnifyColor(const cv::Mat& in8u, const MagnificationParams& p, int levels,
                          int channels, ColorState& st, cv::Mat& out8u, PixelFormat& outFmt) {
     const bool color = channels >= 3;
 
-    // Stays in [0,255]; the output is rescaled by its min/max at the end.
     cv::Mat input;
     in8u.convertTo(input, color ? CV_32FC3 : CV_32FC1);
 
     std::vector<cv::Mat> pyr;
     buildGaussPyr(input, levels, pyr);
     const cv::Mat& smallest = pyr[levels - 1];
-    const cv::Size smallSize = smallest.size();
 
-    const int windowSize = optimalColorBufferSize(p.framerate);
-    img2tempMat(smallest, st.window, windowSize);
+    st.window.push_back(smallest);
+    const int maxFrames = colorWindowFrames(p.framerate, smallest.total() * smallest.channels());
+    if (static_cast<int>(st.window.size()) > maxFrames) st.window.pop_front();
 
-    // The temporal DFT needs at least two frames.
-    if (st.window.cols < 2) return false;
+    const std::vector<float> weights = idealBandpassWeights(static_cast<int>(st.window.size()),
+                                                            p.coLow, p.coHigh, p.framerate);
+    cv::Mat band = cv::Mat::zeros(smallest.size(), smallest.type());
+    for (std::size_t i = 0; i < weights.size(); ++i)
+        cv::scaleAdd(st.window[i], weights[i] * p.amplification, band, band);
 
-    cv::Mat filtered;
-    idealFilter(st.window, filtered, p.coLow, p.coHigh, p.framerate);
-    filtered.convertTo(filtered, -1, p.amplification);
-
-    cv::Mat filteredCol, colorImg;
-    tempMat2img(filtered, filtered.cols - 1, smallSize, filteredCol);
-    collapseGaussPyr(filteredCol, levels, input.size(), colorImg);
-
-    cv::Mat output;
+    cv::Mat colorImg, output;
+    collapseGaussPyr(band, levels, input.size(), colorImg);
     cv::add(input, colorImg, output);
-    double mn = 0.0, mx = 0.0;
-    cv::minMaxLoc(output.reshape(1), &mn, &mx); // single-channel only
-    const double range = mx - mn;
-    const double scale = range > 1e-6 ? 255.0 / range : 1.0;
-    const double offset = range > 1e-6 ? -mn * 255.0 / range : 0.0;
-    output.convertTo(out8u, color ? CV_8UC3 : CV_8UC1, scale, offset);
+    output.convertTo(out8u, color ? CV_8UC3 : CV_8UC1);
     outFmt = color ? PixelFormat::BGR8 : PixelFormat::Gray8;
     return true;
 }

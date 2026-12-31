@@ -49,18 +49,15 @@ struct WgpuColorState {
     bool seeded = false;
     int levels = 0, ch = 0;
     cv::Size frameSize, smallSize;
-    double framerate = 0.0, coLow = 0.0, coHigh = 0.0;
+    double framerate = 0.0;
     // The window is a plen x cap ring: rows are pixels, columns are frames, head is the oldest.
     int cap = 0, count = 0, head = 0, plen = 0;
 
     WgpuMat input;
     std::vector<WgpuMat> gauss;
-    WgpuMat window, filtered, filteredCol;
+    WgpuMat window, weights, band;
     std::vector<WgpuMat> up;
-    WgpuMat resized, sum;
-    WgpuMat mmPartial, mmPair;
-    // Bandpass operator per window width, built on demand while the window fills.
-    std::vector<WgpuMat> gByWidth;
+    WgpuMat resized;
 
     bool empty() const { return !seeded; }
     void reset() { *this = WgpuColorState{}; }

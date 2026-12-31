@@ -28,11 +28,4 @@ void buildLaplacePyr(const cv::Mat& img, int levels, std::vector<cv::Mat>& pyr);
 // Collapse a Laplacian pyramid (levels+1 Mats) back to a full-resolution image.
 void collapseLaplacePyr(const std::vector<cv::Mat>& pyr, int levels, cv::Mat& dst);
 
-// Reshape one frame into a single column (rows*cols x 1, same channels) and hconcat it onto `dst`,
-// keeping at most `maxImages` columns -- the rolling temporal window for the colour mode.
-void img2tempMat(const cv::Mat& frame, cv::Mat& dst, int maxImages);
-
-// Inverse of img2tempMat for one column: reshape column `position` back to an image.
-void tempMat2img(const cv::Mat& src, int position, cv::Size frameSize, cv::Mat& frame);
-
 } // namespace livim

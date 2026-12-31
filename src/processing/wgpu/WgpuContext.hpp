@@ -35,14 +35,9 @@ enum class WgpuKernel {
     RieszCollapseStep,
     RieszFinalizeYcc,
     WindowPush,
-    WindowGemm,
-    MinmaxPartial,
-    MinmaxFinal,
-    NormalizeGainCol,
+    WindowSum,
     PyrUpPlain,
     ResizeBilinear,
-    AddF32,
-    PackNormalize8u,
     kCount_,
 };
 

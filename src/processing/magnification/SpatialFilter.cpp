@@ -62,30 +62,4 @@ void collapseLaplacePyr(const std::vector<cv::Mat>& pyr, int levels, cv::Mat& ds
     dst = current;
 }
 
-void img2tempMat(const cv::Mat& frame, cv::Mat& dst, int maxImages) {
-    cv::Mat reshaped = frame.reshape(frame.channels(), frame.cols * frame.rows);
-    if (!(reshaped.type() == CV_32FC1 || reshaped.type() == CV_32FC3)) {
-        reshaped.convertTo(reshaped, reshaped.channels() == 1 ? CV_32FC1 : CV_32FC3);
-    }
-
-    if (dst.cols == 0) {
-        reshaped.copyTo(dst);
-    } else {
-        cv::Mat combined;
-        cv::hconcat(dst, reshaped, combined);
-        dst = combined;
-    }
-
-    if (maxImages > 0 && dst.cols > maxImages) {
-        cv::Mat trimmed;
-        dst.colRange(dst.cols - maxImages, dst.cols).copyTo(trimmed);
-        dst = trimmed;
-    }
-}
-
-void tempMat2img(const cv::Mat& src, int position, cv::Size frameSize, cv::Mat& frame) {
-    cv::Mat line = src.col(position).clone();
-    frame = line.reshape(line.channels(), frameSize.height).clone();
-}
-
 } // namespace livim

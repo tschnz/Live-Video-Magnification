@@ -261,18 +261,14 @@ bool magnifyColorWgpu(WgpuContext& ctx, const WgpuMat& in8u, const Magnification
                       int levels, WgpuColorState& st, WgpuMat& out8u) {
     const int ch = in8u.channels;
     const cv::Size frameSize(in8u.cols, in8u.rows);
-    const int cap = optimalColorBufferSize(p.framerate);
 
     if (!st.seeded || st.levels != levels || st.frameSize != frameSize || st.ch != ch ||
-        st.framerate != p.framerate || st.cap != cap) {
+        st.framerate != p.framerate) {
         st.reset();
         st.levels = levels;
         st.ch = ch;
         st.frameSize = frameSize;
         st.framerate = p.framerate;
-        st.cap = cap;
-        st.coLow = p.coLow;
-        st.coHigh = p.coHigh;
 
         st.gauss.resize(levels);
         cv::Size s = frameSize;
@@ -282,11 +278,11 @@ bool magnifyColorWgpu(WgpuContext& ctx, const WgpuMat& in8u, const Magnification
         }
         st.smallSize = s;
         st.plen = s.area() * ch;
+        st.cap = colorWindowFrames(p.framerate, static_cast<std::size_t>(st.plen));
 
         st.input = ctx.createMat(frameSize.height, frameSize.width, ch);
-        st.window = ctx.createMat(st.plen, cap, 1);
-        st.filtered = ctx.createMat(st.plen, cap, 1);
-        st.filteredCol = ctx.createMat(s.height, s.width, ch);
+        st.window = ctx.createMat(st.plen, st.cap, 1);
+        st.band = ctx.createMat(s.height, s.width, ch);
         st.up.resize(levels);
         cv::Size u = s;
         for (int i = 0; i < levels; ++i) {
@@ -294,20 +290,7 @@ bool magnifyColorWgpu(WgpuContext& ctx, const WgpuMat& in8u, const Magnification
             st.up[i] = ctx.createMat(u.height, u.width, ch);
         }
         st.resized = ctx.createMat(frameSize.height, frameSize.width, ch);
-        st.sum = ctx.createMat(frameSize.height, frameSize.width, ch);
-        const std::size_t maxCount =
-            std::max(st.sum.elemCount(), static_cast<std::size_t>(st.plen) * cap);
-        st.mmPartial = ctx.createMat(static_cast<int>(WgpuRecorder::groups1d(maxCount)) * 2, 1, 1);
-        st.mmPair = ctx.createMat(2, 1, 1);
-        st.gByWidth.assign(static_cast<std::size_t>(cap) + 1, WgpuMat{});
         st.seeded = true;
-    }
-
-    // The cached operators depend on the cutoffs.
-    if (st.coLow != p.coLow || st.coHigh != p.coHigh) {
-        st.coLow = p.coLow;
-        st.coHigh = p.coHigh;
-        st.gByWidth.assign(static_cast<std::size_t>(st.cap) + 1, WgpuMat{});
     }
 
     WgpuRecorder rec(ctx);
@@ -329,34 +312,23 @@ bool magnifyColorWgpu(WgpuContext& ctx, const WgpuMat& in8u, const Magnification
     }
     wgpu_ops::windowPush(rec, st.gauss[levels - 1], st.window, st.plen, st.cap, col);
 
-    if (st.count < 2) {
-        rec.submit();
-        return false;
-    }
+    const std::vector<float> weights =
+        idealBandpassWeights(st.count, p.coLow, p.coHigh, p.framerate);
+    cv::Mat gains(1, st.count, CV_32FC1);
+    for (int i = 0; i < st.count; ++i)
+        gains.at<float>(i) = static_cast<float>(weights[static_cast<std::size_t>(i)] * p.amplification);
+    wgpuUpload(ctx, gains, st.weights);
+    wgpu_ops::windowSum(rec, st.window, st.weights, st.band, st.plen, st.cap, st.count, st.head);
 
-    const int w = st.count;
-    WgpuMat& G = st.gByWidth[static_cast<std::size_t>(w)];
-    if (G.empty()) {
-        const cv::Mat op = buildIdealBandpassOperator(w, p.coLow, p.coHigh, p.framerate);
-        wgpuUpload(ctx, op, G);
-    }
-    wgpu_ops::windowGemm(rec, st.window, G, st.filtered, st.plen, st.cap, w, st.head);
-    wgpu_ops::minmax(rec, st.filtered, static_cast<std::size_t>(st.plen) * w, st.mmPartial,
-                     st.mmPair);
-    wgpu_ops::normalizeGainCol(rec, st.filtered, st.mmPair, st.filteredCol, st.plen, w,
-                               static_cast<float>(p.amplification));
-
-    const WgpuMat* cur = &st.filteredCol;
+    const WgpuMat* cur = &st.band;
     for (int i = 0; i < levels; ++i) {
         wgpu_ops::pyrUpPlain(rec, *cur, st.up[i]);
         cur = &st.up[i];
     }
     wgpu_ops::resizeBilinear(rec, *cur, st.resized);
 
-    wgpu_ops::addF32(rec, st.input, st.resized, st.sum);
-    wgpu_ops::minmax(rec, st.sum, st.sum.elemCount(), st.mmPartial, st.mmPair);
     out8u = ctx.createMat(frameSize.height, frameSize.width, ch, WgpuDepth::U8);
-    wgpu_ops::packNormalize8u(rec, st.sum, st.mmPair, out8u);
+    wgpu_ops::addPackTo8u(rec, st.input, st.resized, out8u, 1.0f, 0.0f);
 
     rec.submit();
     return true;
