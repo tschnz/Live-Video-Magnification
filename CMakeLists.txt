@@ -462,7 +462,7 @@ elseif (APPLE)
     set(CPACK_GENERATOR "DragNDrop")
 else()
     # Self-contained under /opt: the bundled Qt/OpenCV/ffmpeg must not shadow system libraries.
-    set(CPACK_GENERATOR "DEB;RPM")
+    set(CPACK_GENERATOR "TGZ;DEB;RPM")
     set(CPACK_PACKAGING_INSTALL_PREFIX "/opt/${CPACK_PACKAGE_NAME}")
     set(CPACK_DEBIAN_PACKAGE_MAINTAINER "tschnz <tschnz@users.noreply.github.com>")
     set(CPACK_DEBIAN_PACKAGE_SECTION "video")
