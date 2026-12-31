@@ -178,25 +178,39 @@
     },
     {
       "name": "gcc-app",
-      "displayName": "App (ship Release)",
+      "displayName": "App only (ship Release)",
       "configurePreset": "gcc",
       "configuration": "Release",
       "targets": [ "livim" ]
     },
     {
       "name": "msvc-app",
-      "displayName": "App (ship Release)",
+      "displayName": "App only (ship Release)",
       "configurePreset": "msvc",
       "configuration": "Release",
       "targets": [ "livim" ]
     },
     {
       "name": "appleclang-app",
-      "displayName": "App (ship Release)",
+      "displayName": "App only (ship Release)",
       "configurePreset": "appleclang",
       "configuration": "Release",
       "targets": [ "livim" ]
     }
+  ],
+  "testPresets": [
+    { "name": "msvc-debug",         "configurePreset": "msvc",       "configuration": "Debug",          "output": { "outputOnFailure": true } },
+    { "name": "msvc-release",       "configurePreset": "msvc",       "configuration": "RelWithDebInfo", "output": { "outputOnFailure": true } },
+    { "name": "clang-cl-debug",     "configurePreset": "clang-cl",   "configuration": "Debug",          "output": { "outputOnFailure": true } },
+    { "name": "clang-cl-release",   "configurePreset": "clang-cl",   "configuration": "RelWithDebInfo", "output": { "outputOnFailure": true } },
+    { "name": "mingw-debug",        "configurePreset": "mingw",      "configuration": "Debug",          "output": { "outputOnFailure": true } },
+    { "name": "mingw-release",      "configurePreset": "mingw",      "configuration": "RelWithDebInfo", "output": { "outputOnFailure": true } },
+    { "name": "gcc-debug",          "configurePreset": "gcc",        "configuration": "Debug",          "output": { "outputOnFailure": true } },
+    { "name": "gcc-release",        "configurePreset": "gcc",        "configuration": "RelWithDebInfo", "output": { "outputOnFailure": true } },
+    { "name": "clang-debug",        "configurePreset": "clang",      "configuration": "Debug",          "output": { "outputOnFailure": true } },
+    { "name": "clang-release",      "configurePreset": "clang",      "configuration": "RelWithDebInfo", "output": { "outputOnFailure": true } },
+    { "name": "appleclang-debug",   "configurePreset": "appleclang", "configuration": "Debug",          "output": { "outputOnFailure": true } },
+    { "name": "appleclang-release", "configurePreset": "appleclang", "configuration": "RelWithDebInfo", "output": { "outputOnFailure": true } }
   ],
   "packagePresets": [
     {

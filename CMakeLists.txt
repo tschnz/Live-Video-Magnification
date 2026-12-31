@@ -261,6 +261,54 @@ elseif (UNIX)
     livim_deploy_qt_plugin(Qt6::QXdgDesktopPortalThemePlugin      platformthemes)
 endif()
 
+# --- Tests ---------------------------------------------------------------------------------------
+enable_testing()
+
+add_library(livim_testable STATIC
+    src/app/HeadlessExport.cpp
+    src/core/FramePool.cpp
+    src/core/GpuSupport.cpp
+    src/core/Instrumentation.cpp
+    src/export/BufferExportFrameSource.cpp
+    src/export/Exporter.cpp
+    src/export/FileExportFrameSource.cpp
+    src/processing/ChainBuilder.cpp
+    src/processing/GrayscaleProcessor.cpp
+    src/processing/MagnificationProcessor.cpp
+    src/processing/PreprocessProcessor.cpp
+    src/processing/ProcessingChain.cpp
+    src/processing/magnification/RieszPyramid.cpp
+    src/processing/magnification/SpatialFilter.cpp
+    src/processing/magnification/TemporalFilter.cpp
+    src/processing/wgpu/WgpuContext.cpp
+    src/processing/wgpu/WgpuDownloadStage.cpp
+    src/processing/wgpu/WgpuMagnificationProcessor.cpp
+    src/processing/wgpu/WgpuMagnifyCore.cpp
+    src/processing/wgpu/WgpuOps.cpp
+    src/processing/wgpu/WgpuUploadStage.cpp)
+target_include_directories(livim_testable
+    PUBLIC src
+    PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(livim_testable PUBLIC
+    livim_warnings opencv_core opencv_imgproc opencv_videoio dawn::webgpu_dawn)
+add_dependencies(livim_testable livim_wgsl_gen)
+if (WIN32)
+    add_dependencies(livim_testable livim_copy_dawn_dlls)
+endif()
+
+foreach(_test
+        chain_boundaries complexmat core_primitives export_formats gpu_probe
+        magnification_equivalence magnification_params playback_lossless spatial_filter
+        status_health temporal_filter wgpu_ops)
+    add_executable(test_${_test} tests/test_${_test}.cpp)
+    target_link_libraries(test_${_test} PRIVATE livim_testable)
+    add_test(NAME ${_test} COMMAND test_${_test})
+endforeach()
+
+# Measures throughput, so it is not a CTest.
+add_executable(bench_magnification tests/bench_magnification.cpp)
+target_link_libraries(bench_magnification PRIVATE livim_testable)
+
 # --- Install & packaging (CPack) -----------------------------------------------------------------
 include(GNUInstallDirs)
 
