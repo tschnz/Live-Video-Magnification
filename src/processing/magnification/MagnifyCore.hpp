@@ -26,8 +26,9 @@ namespace livim::magcore {
 // Amplification booster for better visualization (DEFAULT_LAP_MAG_EXAGGERATION)
 inline constexpr double kExaggeration = 2.0;
 
-// Amplification of pyramid level L, capped by its spatial wavelength. The finest level (noise) and
-// the residual get 0. Shared with the GPU core.
+// Amplification of pyramid level L, capped by its spatial wavelength; 0 below the cutoff, where the
+// reference goes negative and reverses the motion. The finest level (noise) and the residual get 0.
+// Shared with the GPU core.
 inline double motionLevelGain(const MagnificationParams& p, int L, int levels, cv::Size size) {
     if (L == 0 || L == levels) return 0.0;
     const double delta = p.coWavelength / (8.0 * (1.0 + p.amplification));
@@ -36,7 +37,7 @@ inline double motionLevelGain(const MagnificationParams& p, int L, int levels, c
     const double lambda0 = std::sqrt(w * w + h * h) / 3.0;
     const double lambda = lambda0 / std::pow(2.0, levels - L);
     const double currAlpha = (lambda / (delta * 8.0) - 1.0) * kExaggeration;
-    return std::min(p.amplification, currAlpha);
+    return std::clamp(currAlpha, 0.0, p.amplification);
 }
 
 struct MotionState {

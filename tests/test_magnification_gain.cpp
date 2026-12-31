@@ -12,6 +12,7 @@
 #include "core/GpuSupport.hpp"
 #include "processing/ChainBuilder.hpp"
 #include "processing/MagnificationParamsUi.hpp"
+#include "processing/magnification/MagnifyCore.hpp"
 
 // Synthetic scenes with a known motion or colour change, magnified through the export chain.
 
@@ -156,6 +157,22 @@ void testMotionGain(PipelineMode pipeline, const char* engine) {
     }
 }
 
+// The reference amplifies levels below the cutoff wavelength by a negative factor.
+void testNoReversedMotion(const char* engine) {
+    double lowest = 1e9;
+    for (double wavelength : {0.0, 100.0, 500.0, 1000.0})
+        for (int levels = 2; levels <= 7; ++levels)
+            for (int level = 0; level <= levels; ++level) {
+                MagnificationParams p;
+                p.amplification = 20.0;
+                p.coWavelength = wavelength;
+                lowest = std::min(lowest, magcore::motionLevelGain(p, level, levels, {640, 360}));
+            }
+    char detail[64];
+    std::snprintf(detail, sizeof(detail), "lowest level gain %.2f", lowest);
+    check(lowest >= 0.0, engine, "laplace never reverses motion", detail);
+}
+
 void testColorGain(PipelineMode pipeline, const char* engine) {
     MagUiValues ui = defaultsFor(MagnificationMode::Color);
     ui.amplification = 50;
@@ -188,6 +205,7 @@ void runAll(PipelineMode pipeline, const char* engine) {
 } // namespace
 
 int main() {
+    testNoReversedMotion("both");
     runAll(PipelineMode::Cpu, "cpu");
     if (hasUsableWebGpu()) runAll(PipelineMode::Gpu, "gpu");
     else std::printf("  no usable WebGPU device, GPU engine not tested\n");
