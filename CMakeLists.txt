@@ -68,6 +68,7 @@ qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/core/Instrumentation.cpp
     src/core/GpuSupport.hpp
     src/core/GpuSupport.cpp
+    src/core/Utf8Path.hpp
     src/core/IFrameSink.hpp
     src/core/IVideoRenderer.hpp
     src/source/ISource.hpp

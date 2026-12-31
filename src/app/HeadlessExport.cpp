@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -16,6 +17,7 @@
 #include <opencv2/videoio.hpp>
 
 #include "core/GpuSupport.hpp"
+#include "core/Utf8Path.hpp"
 #include "export/Exporter.hpp"
 #include "export/ExportTypes.hpp"
 #include "export/FileExportFrameSource.hpp"
@@ -170,9 +172,10 @@ int runHeadlessExport(int argc, char** argv) {
         return 2;
     }
 
+    const std::string inputPath = pathToUtf8(*input);
     double sourceFps = 30.0;
     {
-        cv::VideoCapture probe(*input);
+        cv::VideoCapture probe(inputPath);
         if (probe.isOpened()) {
             const double f = probe.get(cv::CAP_PROP_FPS);
             if (f > 1.0) sourceFps = f;
@@ -193,6 +196,7 @@ int runHeadlessExport(int argc, char** argv) {
         const double nyquist = (ui.captureFps > 0.0 ? ui.captureFps : 30.0) / 2.0;
         ui.low = std::clamp(ui.low, 0.0, nyquist);
         ui.high = std::clamp(ui.high, 0.0, nyquist);
+        if (ui.low >= ui.high) errors.push_back("--low must be less than --high");
     }
 
     ExportRequest req;
@@ -236,7 +240,10 @@ int runHeadlessExport(int argc, char** argv) {
             std::fprintf(stderr, "note: output renamed to %s to match --format\n",
                          outP.string().c_str());
         }
-        req.outputPath = outP.string();
+        std::error_code ec;
+        if (std::filesystem::equivalent(*input, outP, ec))
+            errors.push_back("--output must not be the input file");
+        req.outputPath = pathToUtf8(outP);
     }
 
     if (req.startFrame < 0) errors.push_back("--start must be >= 0");
@@ -253,7 +260,7 @@ int runHeadlessExport(int argc, char** argv) {
     std::printf("Exporting %s -> %s ...\n", input->c_str(), req.outputPath.c_str());
 
     Exporter exporter;
-    exporter.start(std::make_unique<FileExportFrameSource>(*input, req.startFrame, req.endFrame), req);
+    exporter.start(std::make_unique<FileExportFrameSource>(inputPath, req.startFrame, req.endFrame), req);
 
     int lastPct = -1;
     for (;;) {

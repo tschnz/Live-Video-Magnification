@@ -16,6 +16,7 @@
 #include "core/Clock.hpp"
 #include "core/Frame.hpp"
 #include "core/LatestFrameMailbox.hpp"
+#include "core/Utf8Path.hpp"
 #include "processing/ChainBuilder.hpp"
 
 namespace livim {
@@ -111,10 +112,30 @@ bool openWriter(cv::VideoWriter& w, ExportFormat fmt, std::string& path, double 
         if (tryOpen(cv::VideoWriter::fourcc('F', 'F', 'V', '1'), path, "FFV1")) return true;
         break;
     }
-    // Last resort: Motion JPEG into a sibling .avi.
-    std::filesystem::path fb(path);
-    fb.replace_extension(".avi");
-    return tryOpen(cv::VideoWriter::fourcc('M', 'J', 'P', 'G'), fb.string(), "MJPG (fallback .avi)");
+    // Last resort: Motion JPEG into a sibling .avi that does not exist yet.
+    const std::filesystem::path requested = pathFromUtf8(path);
+    std::filesystem::path sibling = requested;
+    sibling.replace_extension(".avi");
+    std::error_code ec;
+    for (int i = 2; std::filesystem::exists(sibling, ec); ++i) {
+        sibling = requested;
+        sibling.replace_extension();
+        sibling += "-" + std::to_string(i) + ".avi";
+    }
+    return tryOpen(cv::VideoWriter::fourcc('M', 'J', 'P', 'G'), pathToUtf8(sibling),
+                   "MJPG (fallback .avi)");
+}
+
+// cv::VideoWriter reports no write errors, so a full disk only shows as frames missing at the end.
+bool reachesLastFrame(const std::string& path, int frames) {
+    cv::VideoCapture cap(path);
+    if (!cap.isOpened()) return false;
+    cap.set(cv::CAP_PROP_POS_FRAMES, frames - 1);
+    cv::Mat frame;
+    if (!cap.read(frame)) return false;
+    // Containers without a frame index round positions.
+    const int tolerance = std::max(5, frames / 10);
+    return frames <= tolerance || cap.get(cv::CAP_PROP_POS_FRAMES) >= frames - tolerance;
 }
 
 } // namespace
@@ -171,19 +192,22 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
     };
 
     cv::VideoWriter writer;
-    bool writerOpen = false;
+    std::string partialFile; // what the writer has open or left unfinished
 
-    // RAII: on EVERY exit path (return or exception) flush+release the writer and close the source
-    // exactly once; both are no-ops if already done.
+    // Runs on every exit path, so that no unfinished file stays behind.
     struct Finalizer {
         cv::VideoWriter& writer;
-        bool& open;
+        std::string& partialFile;
         IExportFrameSource* source;
         ~Finalizer() {
-            if (open) { writer.release(); open = false; }
+            writer.release(); // first: Windows can't delete an open file
+            if (!partialFile.empty()) {
+                std::error_code ec;
+                std::filesystem::remove(pathFromUtf8(partialFile), ec);
+            }
             if (source) source->close();
         }
-    } finalizer{writer, writerOpen, source.get()};
+    } finalizer{writer, partialFile, source.get()};
 
     try {
         if (!source->open()) {
@@ -210,10 +234,11 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
         cv::Size outSize;
         std::string outPath = request.outputPath;
 
+        const auto aborted = [this] { return abort_.load(std::memory_order_acquire); };
         std::uint64_t seq = 0;
         const double frameIntervalUs = 1'000'000.0 / captureFps;
         cv::Mat raw;
-        while (!abort_.load(std::memory_order_acquire)) {
+        while (!aborted()) {
             if (!source->next(raw)) break;
             if (raw.empty()) continue;
 
@@ -240,9 +265,12 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
             }
 
             cv::Mat canvas = compose(original, cur, request.split, request.textOverlay);
-            if (canvas.empty()) continue;
+            if (canvas.empty()) {
+                fail("The exported area is smaller than 2 x 2 pixels.");
+                return;
+            }
 
-            if (!writerOpen) {
+            if (partialFile.empty()) {
                 outSize = canvas.size();
                 std::string codec;
                 if (!openWriter(writer, request.format, outPath, fileFps, outSize, codec)) {
@@ -254,7 +282,7 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
                     codecUsed_ = codec;
                     outputPath_ = outPath;
                 }
-                writerOpen = true;
+                partialFile = outPath;
             }
             if (canvas.size() != outSize)
                 cv::resize(canvas, canvas, outSize); // defensive; sizes are fixed
@@ -263,23 +291,17 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
         }
 
         phase_.store(ExportPhase::Finalizing, std::memory_order_release);
-        // Release BEFORE the possible partial-file remove: Windows can't delete an open file.
-        const bool wroteFile = writerOpen;
-        if (writerOpen) { writer.release(); writerOpen = false; }
+        writer.release();
 
-        // Surface an empty range rather than reporting a 0-frame "success".
-        if (!wroteFile && !abort_.load(std::memory_order_acquire)) {
-            fail("No frames to export (empty range?).");
-            return;
-        }
-
-        if (abort_.load(std::memory_order_acquire)) {
-            if (wroteFile) {
-                std::error_code ec;
-                std::filesystem::remove(outPath, ec);
-            }
+        if (aborted()) {
             phase_.store(ExportPhase::Aborted, std::memory_order_release);
+        } else if (partialFile.empty()) {
+            fail("No frame could be decoded in the selected range.");
+        } else if (!reachesLastFrame(outPath, framesDone_.load())) {
+            partialFile.clear(); // the check can't be sure, so the file is the user's to delete
+            fail("The written file is incomplete. Is the disk full?");
         } else {
+            partialFile.clear();
             phase_.store(ExportPhase::Done, std::memory_order_release);
         }
     } catch (const std::exception& e) {

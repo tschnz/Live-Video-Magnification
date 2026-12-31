@@ -4,6 +4,11 @@
 #include <system_error>
 #include <vector>
 
+#ifndef _WIN32
+#include <csignal>
+#include <sys/resource.h>
+#endif
+
 #include <opencv2/core.hpp>
 #include <opencv2/videoio.hpp>
 
@@ -128,6 +133,41 @@ int main() {
               "output renamed to .mkv to match --format");
         check(!fs::exists(req, ec), "the mismatched .mp4 path was not written");
     }
+
+    {
+        std::printf("\nrefused arguments:\n");
+        const auto before = fs::file_size(input);
+        check(runExport({"livim", "--input", input.string(), "--output", input.string(), "--format",
+                         "avi"}) == 2,
+              "writing over the input file");
+        check(fs::file_size(input) == before && decodesBack(input), "the input file is untouched");
+        const std::string out = (dir / "band.avi").string();
+        check(runExport({"livim", "--input", input.string(), "--output", out, "--format", "avi",
+                         "--low", "3", "--high", "1"}) == 2,
+              "a frequency band that ends before it starts");
+    }
+
+#ifndef _WIN32
+    {
+        // A file size limit makes writes fail the way a full disk does.
+        std::printf("\nfull disk:\n");
+        std::signal(SIGXFSZ, SIG_IGN);
+        rlimit limit{};
+        getrlimit(RLIMIT_FSIZE, &limit);
+        const rlim_t unlimited = limit.rlim_cur;
+        for (const auto& fc : formats) {
+            const fs::path complete = resolveOutput(dir / (std::string("out_") + fc.name + "." + fc.ext));
+            const fs::path out = dir / (std::string("full.") + fc.ext);
+            limit.rlim_cur = fs::file_size(complete) / 2;
+            setrlimit(RLIMIT_FSIZE, &limit);
+            const int rc = runExport({"livim", "--input", input.string(), "--output", out.string(),
+                                      "--format", fc.name});
+            limit.rlim_cur = unlimited;
+            setrlimit(RLIMIT_FSIZE, &limit);
+            check(rc == 1, std::string(fc.name) + " reports an error");
+        }
+    }
+#endif
 
     fs::remove_all(dir, ec);
 
