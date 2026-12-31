@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Linux build bootstrap for LiViM: installs system build deps (apt/dnf/pacman) and sets up vcpkg.
-# Idempotent — safe to re-run.
+# Installs system build deps (apt/dnf/pacman) and sets up vcpkg.
+# Safe to run again.
 #
 # Usage:
 #   scripts/setup-linux.sh [--configure] [--compiler gcc|clang] [--no-install | --packages-only]

@@ -1,8 +1,7 @@
-# Builds, starts and publishes the packages for Linux, Windows and macOS.
-#   git tag v0.2.0 && git push origin v0.2.0  -> GitHub Release with every package
-#   Actions > Release > Run workflow          -> same build, packages stay on the run for 7 days
+# git tag v0.2.0 && git push origin v0.2.0  -> GitHub Release with every package
+# Actions > Release > Run workflow          -> same build, packages stay on the run for 7 days
 # The tag must match project(LiViM VERSION ...) in CMakeLists.txt.
-# Building without cached dependencies takes one to two hours. The cache only saves time.
+# A build without cached dependencies takes one to two hours.
 #
 # Runner images end on: windows-2022 not announced, macos-15 2027-11-29, ubuntu-24.04 not announced.
 # Announcements: https://github.com/actions/runner-images/labels/Announcement
@@ -21,7 +20,7 @@ defaults:
     shell: bash
 
 env:
-  # The overlay triplets skip the Debug build of every dependency when this is set.
+  # Read by the overlay triplets to skip the Debug build of every dependency.
   LIVIM_CI_RELEASE_ONLY: "1"
   # Runner disks are too small to keep the build trees of Qt, OpenCV and Dawn.
   LIVIM_VCPKG_INSTALL_OPTIONS: --clean-after-build
@@ -36,7 +35,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The container decides which glibc the packages need: 22.04 has 2.35.
+          # glibc 2.35, the oldest version the packages support.
           - { os: linux,       runner: ubuntu-24.04, container: 'ubuntu:22.04', preset: linux-dist }
           # windows-2022 has NSIS and Visual Studio 2022. windows-2025 has neither.
           - { os: windows,     runner: windows-2022, container: '',             preset: windows-dist }
@@ -115,7 +114,7 @@ jobs:
           set "VCPKG_ROOT=%RUNNER_TEMP%\vcpkg"
           cmake --workflow --preset ${{ matrix.preset }}
 
-      # Runs after a failed or cancelled build too, so a rerun continues where this one stopped.
+      # Also after a failed or cancelled build, so a rerun continues where this one stopped.
       - name: Save vcpkg-built dependencies
         if: always()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -127,7 +126,7 @@ jobs:
         if: runner.os == 'Linux'
         run: ./packaging/make-appimage.sh
 
-      # --ui-screenshot opens the main window, saves a picture of it and exits.
+      # --ui-screenshot saves a picture of the main window and exits.
       - name: Start the packaged app (Linux)
         if: runner.os == 'Linux'
         timeout-minutes: 5
@@ -179,9 +178,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: write        # create the release
-      id-token: write        # sign the attestation
-      attestations: write    # store the attestation
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Collect the packages of every OS
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

@@ -1,5 +1,5 @@
-# Writes OUTPUT, a header with every SHADER_DIR/*.wgsl as a string literal in livim::wgsl, named after
-# the file.
+# Writes every SHADER_DIR/*.wgsl into the header OUTPUT, as a string literal in livim::wgsl named after the
+# file.
 if (NOT SHADER_DIR OR NOT OUTPUT)
     message(FATAL_ERROR "EmbedWgsl.cmake requires -DSHADER_DIR=... and -DOUTPUT=...")
 endif()
@@ -16,7 +16,7 @@ foreach(_f IN LISTS _inputs)
 endforeach()
 string(APPEND _content "} // namespace livim::wgsl\n")
 
-# Writing unchanged content would recompile everything that includes the header.
+# Rewriting it unchanged would recompile everything that includes it.
 if (EXISTS "${OUTPUT}")
     file(READ "${OUTPUT}" _old)
     if (_old STREQUAL _content)

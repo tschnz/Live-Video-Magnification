@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Build a portable AppImage of `livim` from the tree that `cmake --install` produces for .deb and .rpm.
-# glibc floor: the AppImage bundles everything except glibc and GPU/GL drivers, so build on the
-# oldest distro you want to support (e.g. an Ubuntu 22.04 container).
+# Builds an AppImage from the tree that `cmake --install` produces for .deb and .rpm.
+# It bundles everything except glibc and the GPU drivers, so build on the oldest distro to support.
 #
 # Usage: packaging/make-appimage.sh [<build-preset-dir> [<config>]]   (defaults: build/gcc Release)
 # Needs patchelf and zsync. Overrides: OUTPUT, VERSION.
@@ -22,7 +21,7 @@ VERSION="${VERSION:-$(sed -n 's/^[[:space:]]*project([[:space:]]*LiViM[[:space:]
 [ -n "$VERSION" ] || { echo "error: could not read version from CMakeLists.txt (set VERSION=...)"; exit 1; }
 OUT_FILE="${OUTPUT:-$REPO_ROOT/dist/LiViM-$VERSION-x86_64.AppImage}"
 
-# Dated releases with checksums: the `continuous` builds of these projects change without notice.
+# Pinned, because the `continuous` builds of these projects change without notice.
 fetch_tool() { # <name> <sha256> <url> -> tool path on stdout
     local out="$TOOLS_DIR/$1"
     if ! echo "$2  $out" | sha256sum --check --status 2>/dev/null; then
@@ -49,7 +48,7 @@ rm -rf "$APPDIR"
 cmake --install "$BUILD_DIR" --config "$CONFIG" --prefix "$APPDIR/usr" --strip
 install -Dm644 -t "$APPDIR/usr/share/metainfo" "$ASSETS_DIR/io.github.tschnz.livim.metainfo.xml"
 
-# Adds the system libraries that .deb declares as dependencies instead (xcb, xkbcommon).
+# Adds the system libraries that .deb declares as dependencies (xcb, xkbcommon).
 "$LINUXDEPLOY" --appdir "$APPDIR" \
     --executable "$APPDIR/usr/bin/livim" \
     --deploy-deps-only "$APPDIR/usr/Qt6/plugins" \
