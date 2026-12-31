@@ -49,10 +49,10 @@ bool PlaybackController::openFile(const std::string& path) {
     return true;
 }
 
-bool PlaybackController::openCamera(int deviceIndex) {
+bool PlaybackController::openCamera(const CameraDevice& device) {
     std::lock_guard<std::mutex> lg(mu_);
-    SourceFactory factory = [this, deviceIndex] {
-        return std::make_unique<CameraSource>(deviceIndex, &queue_, &pool_, &instr_);
+    SourceFactory factory = [this, device] {
+        return std::make_unique<CameraSource>(device, &queue_, &pool_, &instr_);
     };
     if (cameraSource_) { // it may be the same device
         teardownThreads();

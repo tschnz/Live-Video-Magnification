@@ -8,7 +8,6 @@
 #include "core/IFrameSink.hpp"
 #include "core/Instrumentation.hpp"
 #include "core/LatestFrameMailbox.hpp"
-#include "source/CameraEnumerator.hpp"
 
 namespace livim {
 namespace {
@@ -17,15 +16,26 @@ namespace {
 constexpr std::chrono::milliseconds kReadRetryDelay{20};
 constexpr std::chrono::seconds kReadFailureLimit{2};
 
+// -1 if the camera is gone.
+int currentIndex(const CameraDevice& device) {
+    if (device.id.empty()) return device.index;
+    for (const CameraDevice& d : enumerateCameras())
+        if (d.id == device.id) return d.index;
+    return -1;
+}
+
 } // namespace
 
-CameraSource::CameraSource(int deviceIndex, FrameQueue* out, FramePool* pool, Instrumentation* instr)
-    : SourceBase(out, pool, instr), deviceIndex_(deviceIndex) {}
+CameraSource::CameraSource(CameraDevice device, FrameQueue* out, FramePool* pool, Instrumentation* instr)
+    : SourceBase(out, pool, instr), device_(std::move(device)) {}
 
 bool CameraSource::open() {
+    const int index = currentIndex(device_);
+    if (index < 0) return false;
+
     bool opened = false;
     for (const int api : preferredCaptureApis()) {
-        if (cap_.open(deviceIndex_, api)) {
+        if (cap_.open(index, api)) {
             opened = true;
             break;
         }
@@ -34,6 +44,12 @@ bool CameraSource::open() {
 
     // A stuck read would block teardown, which joins this thread. Not every backend honors this.
     cap_.set(cv::CAP_PROP_READ_TIMEOUT_MSEC, 5000);
+
+#ifdef __APPLE__
+    // OpenCV reports the lowest rate the camera may drop to. Setting a rate makes the lowest and the
+    // highest equal, using the supported maximum closest to 30.
+    cap_.set(cv::CAP_PROP_FPS, 30.0);
+#endif
 
     // Webcam backends often report 0 or garbage.
     const double fps = cap_.get(cv::CAP_PROP_FPS);

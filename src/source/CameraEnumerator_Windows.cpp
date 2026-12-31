@@ -49,7 +49,7 @@ std::vector<CameraDevice> enumerateCameras() {
                     CoTaskMemFree(friendly);
                 }
                 if (name.empty()) name = "Camera " + std::to_string(i);
-                out.push_back(CameraDevice{static_cast<int>(i), std::move(name)});
+                out.push_back(CameraDevice{static_cast<int>(i), std::move(name), {}});
 
                 if (devices[i]) devices[i]->Release();
             }
@@ -62,6 +62,8 @@ std::vector<CameraDevice> enumerateCameras() {
     if (balanceCo) CoUninitialize();
     return out;
 }
+
+void requestCameraAccess(std::function<void(bool granted)> done) { done(true); }
 
 std::vector<int> preferredCaptureApis() {
     return {cv::CAP_MSMF, cv::CAP_DSHOW};

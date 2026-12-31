@@ -3,7 +3,6 @@
 #include <vector>
 
 #include <QDialog>
-#include <QString>
 
 #include "source/CameraEnumerator.hpp"
 
@@ -17,8 +16,8 @@ class CameraSelectDialog : public QDialog {
 public:
     explicit CameraSelectDialog(QWidget* parent = nullptr);
 
-    int selectedDeviceIndex() const { return selectedIndex_; }     // for cv::VideoCapture; -1 = none
-    QString selectedDeviceName() const { return selectedName_; }
+    // Only valid once the dialog was accepted.
+    const CameraDevice& selectedDevice() const { return selected_; }
 
 private slots:
     void refresh();
@@ -30,8 +29,7 @@ private:
     QListWidget* list_ = nullptr;
     QPushButton* okButton_ = nullptr;
     std::vector<CameraDevice> devices_;
-    int selectedIndex_ = -1;
-    QString selectedName_;
+    CameraDevice selected_;
 };
 
 } // namespace livim

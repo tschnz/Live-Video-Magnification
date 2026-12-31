@@ -33,13 +33,15 @@ std::vector<CameraDevice> enumerateCameras() {
                 std::string name(reinterpret_cast<const char*>(cap.card),
                                  ::strnlen(reinterpret_cast<const char*>(cap.card), sizeof(cap.card)));
                 if (name.empty()) name = "Camera " + std::to_string(i);
-                out.push_back(CameraDevice{i, std::move(name)});
+                out.push_back(CameraDevice{i, std::move(name), {}});
             }
         }
         ::close(fd);
     }
     return out;
 }
+
+void requestCameraAccess(std::function<void(bool granted)> done) { done(true); }
 
 std::vector<int> preferredCaptureApis() {
     // CAP_ANY in case OpenCV was built without V4L2.

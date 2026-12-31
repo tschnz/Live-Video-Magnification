@@ -224,6 +224,13 @@ void testBadFiles(const std::string& clip, const fs::path& dir) {
     check(waitFor([&] { return !pc.isPlaying(); }), "looping over its missing part stops");
 }
 
+void testMissingCameraIsNotReplaced() {
+    std::printf("\nmissing camera:\n");
+    PlaybackController pc;
+    check(!pc.openCamera({0, "Unplugged", "no-such-id"}), "an unplugged camera does not open another one");
+    check(!pc.hasSource(), "no source is left");
+}
+
 } // namespace
 
 int main() {
@@ -246,6 +253,7 @@ int main() {
     testEnd(clip);
     testRates(clip);
     testBadFiles(clip, dir);
+    testMissingCameraIsNotReplaced();
 
     fs::remove_all(dir, ec);
     std::printf("\n%s\n", g_failures == 0 ? "All playback tests passed." : "FAILURES");

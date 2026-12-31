@@ -15,6 +15,8 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMessageBox>
+#include <QMetaObject>
+#include <QPointer>
 #include <QPushButton>
 #include <QSizePolicy>
 #include <QSplitter>
@@ -488,15 +490,32 @@ void MainWindow::onOpenFile() {
 
 void MainWindow::onOpenCamera() {
     if (exportActive_) return;
+    openCamBtn_->setEnabled(false); // until the user has answered the permission prompt
+    requestCameraAccess([window = QPointer<MainWindow>(this)](bool granted) {
+        if (!window) return;
+        // Queued, because a dialog opened inside a main queue block would hold up that queue on macOS.
+        QMetaObject::invokeMethod(window, [window, granted] {
+            window->openCamBtn_->setEnabled(true);
+            if (granted) {
+                window->selectCamera();
+                return;
+            }
+            QMessageBox::warning(window, "Camera access denied",
+                                 "Allow LiViM under System Settings > Privacy & Security > Camera.");
+        }, Qt::QueuedConnection);
+    });
+}
+
+void MainWindow::selectCamera() {
+    // The user may have started something else while the permission prompt was open.
+    if (exportActive_ || QApplication::activeModalWidget()) return;
     CameraSelectDialog dlg(this);
     if (dlg.exec() != QDialog::Accepted) return;
 
-    const int index = dlg.selectedDeviceIndex();
-    if (index < 0) return;
-
-    if (!controller_.openCamera(index)) {
+    const CameraDevice& camera = dlg.selectedDevice();
+    if (!controller_.openCamera(camera)) {
         QMessageBox::warning(this, "Open failed",
-                             QString("Could not open camera \"%1\".").arg(dlg.selectedDeviceName()));
+                             QString("Could not open camera \"%1\".").arg(QString::fromStdString(camera.name)));
         if (!controller_.hasSource()) closeSourceUi();
         return;
     }

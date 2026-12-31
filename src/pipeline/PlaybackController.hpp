@@ -11,6 +11,7 @@
 #include "core/LatestFrameMailbox.hpp"
 #include "core/PipelineTypes.hpp"
 #include "processing/IProcessor.hpp"
+#include "source/CameraEnumerator.hpp"
 
 namespace livim {
 
@@ -31,7 +32,7 @@ public:
     // On failure the previous source stays open. A camera is always closed first, since only one handle can
     // have it, so check hasSource().
     bool openFile(const std::string& path);
-    bool openCamera(int deviceIndex);
+    bool openCamera(const CameraDevice& device);
     bool hasSource();
 
     // False if the source had to be reopened and that failed.

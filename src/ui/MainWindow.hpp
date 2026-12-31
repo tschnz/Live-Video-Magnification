@@ -52,6 +52,7 @@ private slots:
 
 private:
     void showControls(SourceControlsView* view);
+    void selectCamera(); // needs camera permission
     void closeSourceUi();
     void play();
     void checkDevices(); // reports a lost camera or GPU
