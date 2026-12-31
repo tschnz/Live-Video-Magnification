@@ -31,14 +31,24 @@ public:
     // outlives the other.
     void bindRenderer(IVideoRenderer* renderer);
 
+    // On failure the previous source stays open, except that a camera is always closed first since
+    // only one handle can have it. Check hasSource().
     bool openFile(const std::string& path);
     bool openCamera(int deviceIndex);
+    bool hasSource();
 
-    void play();
+    // False if the source had to be reopened and that failed.
+    bool play();
     void pause();
     void stop();
 
     bool isPlaying();
+
+    // True once a camera has stopped delivering frames; play() tries to reopen it.
+    bool cameraLost();
+
+    // Re-renders the paused frame, e.g. after something else was drawn into the mailbox.
+    void refresh();
 
     // Remembered across Stop -> Play; applied immediately. No-op for a camera.
     void setLoop(bool enabled);
@@ -101,8 +111,8 @@ public:
     // --- Camera lossless recording (for export) ---
 
     // Routes the camera into `buffer` with a raw preview to the display, bypassing the
-    // magnification chain. No-op unless a camera is open.
-    void beginCameraRecording(std::shared_ptr<RecordingBuffer> buffer);
+    // magnification chain. Reopens a stopped camera; false if that fails or no camera is selected.
+    bool beginCameraRecording(std::shared_ptr<RecordingBuffer> buffer);
 
     // Stops accepting frames and quiesces the source; the caller then takes the frames out of
     // its own reference to the buffer.
@@ -116,8 +126,12 @@ private:
 
     using SourceFactory = std::function<std::unique_ptr<ISource>()>;
 
-    bool buildAndStart();    // create source+chain from factory_, start them (paused)
+    void startPipeline(std::unique_ptr<ISource> source); // takes an opened source; starts paused
+    bool rebuildPipeline();  // a fresh source from factory_
+    void installProcessors();
     void teardownThreads();  // stop+join source+chain, clear mailbox (keeps factory_)
+
+    bool isPlayingLocked() const; // caller holds mu_
 
     // Compose the live ProcessorConfig from the remembered preferences. Caller must hold mu_.
     ProcessorConfig composeConfig() const;
@@ -128,6 +142,13 @@ private:
         std::lock_guard<std::mutex> lg(mu_);
         mutate();
         config_.publish(composeConfig());
+    }
+
+    // For what changes the displayed picture itself, not only its motion: also redraws when paused.
+    template <class F>
+    void mutatePicture(F&& mutate) {
+        mutateConfig(std::forward<F>(mutate));
+        refresh();
     }
 
     static constexpr std::size_t kPoolCapacity = 12; // in-flight frame bound

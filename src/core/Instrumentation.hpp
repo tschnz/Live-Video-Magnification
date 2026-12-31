@@ -45,7 +45,9 @@ public:
     void onSourceReadError() { readErrors_.fetch_add(1, std::memory_order_relaxed); }
 
     void recordLatency(double ms);
-    StatsSnapshot snapshot(); // also computes fps over the interval since the last call
+    // Also computes the rates over the interval since the last call. They read 0 while not running,
+    // and start afresh afterwards.
+    StatsSnapshot snapshot(bool running = true);
     void reset();
 
 private:

@@ -2,6 +2,8 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -24,6 +26,7 @@ public:
                     AtomicConfig<ProcessorConfig>* config);
     ~ProcessingChain();
 
+    // Callable while running; the next frame is the first to use the new list.
     void setProcessors(std::vector<std::unique_ptr<IProcessor>> procs, MemSpace rendererSpace);
 
     void start();
@@ -37,7 +40,10 @@ private:
     Instrumentation* instr_;
     AtomicConfig<ProcessorConfig>* config_;
 
-    std::vector<std::unique_ptr<IProcessor>> chain_;
+    std::mutex pendingMu_;
+    std::optional<std::vector<std::unique_ptr<IProcessor>>> pending_;
+
+    std::vector<std::unique_ptr<IProcessor>> chain_; // processing thread only
     std::thread thread_;
     std::atomic<bool> stop_{false};
 };

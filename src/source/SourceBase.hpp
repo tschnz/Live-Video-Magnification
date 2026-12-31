@@ -38,6 +38,7 @@ public:
     void stop() override;
     void play() override;
     void pause() override;
+    void refresh() override;
 
     // GUI thread writes; the source thread reads it once per frame in paceFrame().
     void setPlaybackFps(double fps) override;
@@ -77,13 +78,19 @@ protected:
     }
 
     // If paused, block until resumed or stopped; returns the duration spent paused (0 if not).
-    // `extraWake` lets a derived source break out early (e.g. FileSource wakes on a pending seek).
+    // Serves refresh() meanwhile. `extraWake` lets a derived source break out early (e.g. FileSource wakes on a pending seek).
     Clock::duration waitWhilePaused(const std::function<bool()>& extraWake = {});
 
     void wakePauseWaiters();
 
     // Returns nullptr if the pool/source is stopping.
     MutableFrameRef acquireFrame();
+
+    // Fills in everything about the frame just read into `f.cpu` except its ptsUs.
+    void stampFrame(Frame& f);
+
+    // Marks the next frame as not following on from the last one.
+    void beginSegment() { ++segment_; }
 
     // Push a frame downstream (BLOCK / lossless). Returns false if stopping.
     bool emit(FrameRef f);
@@ -97,6 +104,8 @@ protected:
     Instrumentation* instr_;
 
 private:
+    void emitLastFrameAgain();
+
     FrameQueue* out_;
     std::thread thread_;
     std::atomic<bool> stop_{false};
@@ -108,6 +117,12 @@ private:
     AtomicSharedPtr<RecordTarget> recordTarget_{nullptr}; // libc++ lacks std::atomic<shared_ptr>
     std::mutex pauseMu_;
     std::condition_variable pauseCv_;
+    bool refreshRequested_ = false; // guarded by pauseMu_
+
+    // Source thread only.
+    std::uint64_t seq_ = 0;
+    std::uint32_t segment_ = 0;
+    FrameRef lastFrame_;
 
     // playbackIntervalUs_ crosses threads (GUI write / source read); nextDeadline_ and pacingValid_
     // are source-thread only, so they need no synchronisation.

@@ -25,7 +25,6 @@ protected:
 private:
     int deviceIndex_;
     cv::VideoCapture cap_;
-    std::uint64_t seq_ = 0;
     double reportedFps_ = 0.0;
 };
 

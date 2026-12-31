@@ -187,12 +187,12 @@ void testTrackerModeChange() {
     cfg.magnification.mode = MagnificationMode::Laplace;
     cfg.magnification.levels = 4;
 
-    bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     check(changed, "StructuralTracker: mode Laplace initial -> true");
     check(tracker.mode == MagnificationMode::Laplace, "StructuralTracker: mode = Laplace");
 
     cfg.magnification.mode = MagnificationMode::Color;
-    changed = tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    changed = tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     check(changed, "StructuralTracker: mode Laplace -> Color -> true");
     check(tracker.mode == MagnificationMode::Color, "StructuralTracker: mode = Color after change");
 }
@@ -203,10 +203,10 @@ void testTrackerLevelsChange() {
     cfg.magnification.mode = MagnificationMode::Laplace;
     cfg.magnification.levels = 4;
 
-    tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     check(tracker.levels == 4, "StructuralTracker: levels = 4");
 
-    bool changed = tracker.update(cfg, 5, 1, cv::Size(320, 240));
+    bool changed = tracker.update(cfg, 5, 1, cv::Size(320, 240), 0);
     check(changed, "StructuralTracker: levels 4 -> 5 -> true");
     check(tracker.levels == 5, "StructuralTracker: levels = 5 after change");
 }
@@ -217,10 +217,10 @@ void testTrackerSizeChange() {
     cfg.magnification.mode = MagnificationMode::Laplace;
     cfg.magnification.levels = 4;
 
-    tracker.update(cfg, 4, 1, cv::Size(640, 480));
+    tracker.update(cfg, 4, 1, cv::Size(640, 480), 0);
     check(tracker.size == cv::Size(640, 480), "StructuralTracker: size = (640, 480)");
 
-    bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     check(changed, "StructuralTracker: size (640,480) -> (320,240) -> true");
     check(tracker.size == cv::Size(320, 240), "StructuralTracker: size = (320, 240) after change");
 }
@@ -231,10 +231,10 @@ void testTrackerChannelsChange() {
     cfg.magnification.mode = MagnificationMode::Laplace;
     cfg.magnification.levels = 4;
 
-    tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     check(tracker.channels == 1, "StructuralTracker: channels = 1");
 
-    bool changed = tracker.update(cfg, 4, 3, cv::Size(320, 240));
+    bool changed = tracker.update(cfg, 4, 3, cv::Size(320, 240), 0);
     check(changed, "StructuralTracker: channels 1 -> 3 -> true");
     check(tracker.channels == 3, "StructuralTracker: channels = 3 after change");
 }
@@ -246,11 +246,11 @@ void testTrackerPreprocessDownscaleChange() {
     cfg.magnification.levels = 4;
     cfg.preprocess.downscale = 1;
 
-    tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     check(tracker.preprocess.downscale == 1, "StructuralTracker: preprocess.downscale = 1");
 
     cfg.preprocess.downscale = 2;
-    bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     check(changed, "StructuralTracker: preprocess.downscale 1 -> 2 -> true");
     check(tracker.preprocess.downscale == 2, "StructuralTracker: preprocess.downscale = 2 after change");
 }
@@ -262,7 +262,7 @@ void testTrackerPreprocessRoiChange() {
     cfg.magnification.levels = 4;
     cfg.preprocess.roiEnabled = false;
 
-    tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     check(!tracker.preprocess.roiEnabled, "StructuralTracker: ROI initially disabled");
 
     cfg.preprocess.roiEnabled = true;
@@ -270,7 +270,7 @@ void testTrackerPreprocessRoiChange() {
     cfg.preprocess.roiY = 0.1f;
     cfg.preprocess.roiW = 0.8f;
     cfg.preprocess.roiH = 0.8f;
-    bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     check(changed, "StructuralTracker: ROI disable -> enable -> true");
     check(tracker.preprocess.roiEnabled, "StructuralTracker: ROI enabled after change");
 }
@@ -282,11 +282,11 @@ void testTrackerColorFramerateChange() {
     cfg.magnification.framerate = 30.0;
     cfg.magnification.levels = 3;
 
-    tracker.update(cfg, 3, 1, cv::Size(320, 240));
+    tracker.update(cfg, 3, 1, cv::Size(320, 240), 0);
     check(tracker.framerate == 30.0, "StructuralTracker: Color framerate = 30.0");
 
     cfg.magnification.framerate = 60.0;
-    bool changed = tracker.update(cfg, 3, 1, cv::Size(320, 240));
+    bool changed = tracker.update(cfg, 3, 1, cv::Size(320, 240), 0);
     check(changed, "StructuralTracker: Color framerate 30.0 -> 60.0 -> true");
     check(tracker.framerate == 60.0, "StructuralTracker: Color framerate = 60.0 after change");
 }
@@ -298,10 +298,10 @@ void testTrackerMotionFramerateNoChange() {
     cfg.magnification.framerate = 30.0;
     cfg.magnification.levels = 4;
 
-    tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
 
     cfg.magnification.framerate = 60.0;
-    bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     check(!changed, "StructuralTracker: Laplace framerate 30.0 -> 60.0 -> false (ignored)");
 }
 
@@ -312,9 +312,9 @@ void testTrackerIdenticalConfigNoChange() {
     cfg.magnification.levels = 4;
     cfg.preprocess.downscale = 1;
 
-    tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
 
-    bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     check(!changed, "StructuralTracker: identical config -> false");
 }
 
@@ -325,7 +325,7 @@ void testTrackerDisable() {
     cfg.magnification.levels = 4;
     cfg.preprocess.downscale = 2;
 
-    tracker.update(cfg, 4, 3, cv::Size(640, 480));
+    tracker.update(cfg, 4, 3, cv::Size(640, 480), 0);
 
     check(tracker.mode == MagnificationMode::Laplace, "StructuralTracker.disable: mode is Laplace before disable");
     check(tracker.levels == 4, "StructuralTracker.disable: levels = 4 before disable");
@@ -349,7 +349,7 @@ void testTrackerReset() {
     cfg.magnification.levels = 3;
     cfg.preprocess.downscale = 2;
 
-    tracker.update(cfg, 3, 1, cv::Size(640, 480));
+    tracker.update(cfg, 3, 1, cv::Size(640, 480), 0);
 
     check(tracker.mode == MagnificationMode::Color, "StructuralTracker.reset: mode is Color before reset");
     check(tracker.framerate == 30.0, "StructuralTracker.reset: framerate = 30.0 before reset");
@@ -371,10 +371,10 @@ void testTrackerUpdateAfterReset() {
     cfg.magnification.mode = MagnificationMode::Laplace;
     cfg.magnification.levels = 4;
 
-    tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     tracker.reset();
 
-    bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     check(changed, "StructuralTracker.update after reset: returns true (all fields changed)");
     check(tracker.mode == MagnificationMode::Laplace, "StructuralTracker.update after reset: mode = Laplace");
 }
@@ -385,7 +385,7 @@ void testTrackerUpdateAfterDisableToColor() {
     cfg.magnification.mode = MagnificationMode::Laplace;
     cfg.magnification.levels = 4;
 
-    tracker.update(cfg, 4, 1, cv::Size(320, 240));
+    tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     tracker.disable();
 
     check(tracker.mode == MagnificationMode::None, "StructuralTracker: mode is None after disable");
@@ -393,7 +393,7 @@ void testTrackerUpdateAfterDisableToColor() {
     cfg.magnification.mode = MagnificationMode::Color;
     cfg.magnification.levels = 3;
     cfg.magnification.framerate = 30.0;
-    bool changed = tracker.update(cfg, 3, 1, cv::Size(320, 240));
+    bool changed = tracker.update(cfg, 3, 1, cv::Size(320, 240), 0);
     check(changed, "StructuralTracker.update after disable: mode None -> Color -> true");
     check(tracker.mode == MagnificationMode::Color, "StructuralTracker.update after disable: mode = Color");
 }

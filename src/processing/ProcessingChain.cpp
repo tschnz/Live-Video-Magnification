@@ -17,7 +17,9 @@ ProcessingChain::~ProcessingChain() { stop(); }
 
 void ProcessingChain::setProcessors(std::vector<std::unique_ptr<IProcessor>> procs,
                                     MemSpace rendererSpace) {
-    chain_ = insertSpaceBoundaries(std::move(procs), rendererSpace);
+    auto chain = insertSpaceBoundaries(std::move(procs), rendererSpace);
+    std::lock_guard<std::mutex> lg(pendingMu_);
+    pending_ = std::move(chain);
 }
 
 void ProcessingChain::start() {
@@ -36,6 +38,12 @@ void ProcessingChain::run() {
     FrameRef in;
     while (!stop_.load(std::memory_order_acquire)) {
         if (!in_->pop(in)) break;
+
+        {
+            std::lock_guard<std::mutex> lg(pendingMu_);
+            if (pending_) chain_ = std::move(*pending_);
+            pending_.reset();
+        }
 
         const std::shared_ptr<const ProcessorConfig> cfg = config_->read();
 

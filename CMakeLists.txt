@@ -168,28 +168,26 @@ add_dependencies(livim livim_wgsl_gen)
 
 # Camera backend: exactly one platform implementation.
 if (WIN32)
-    target_sources(livim PRIVATE src/source/CameraEnumerator_Windows.cpp
-                                 "${CMAKE_CURRENT_SOURCE_DIR}/packaging/assets/livim.rc")
+    set(LIVIM_CAMERA_SOURCE src/source/CameraEnumerator_Windows.cpp)
+    set(LIVIM_CAMERA_LIBS mf mfplat mfuuid ole32)   # Media Foundation + COM
+    target_sources(livim PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/packaging/assets/livim.rc")
 elseif (APPLE)
-    target_sources(livim PRIVATE src/source/CameraEnumerator_macOS.mm)
+    set(LIVIM_CAMERA_SOURCE src/source/CameraEnumerator_macOS.mm)
+    set(LIVIM_CAMERA_LIBS "-framework AVFoundation" "-framework Foundation"
+                          "-framework CoreMedia"    "-framework CoreVideo")
 else ()
-    target_sources(livim PRIVATE src/source/CameraEnumerator_Linux.cpp)
+    set(LIVIM_CAMERA_SOURCE src/source/CameraEnumerator_Linux.cpp)
+    set(LIVIM_CAMERA_LIBS)
 endif ()
+target_sources(livim PRIVATE ${LIVIM_CAMERA_SOURCE})
 
 target_link_libraries(livim PRIVATE
     livim_warnings
     opencv_core opencv_imgproc opencv_videoio
     dawn::webgpu_dawn
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets
+    ${LIVIM_CAMERA_LIBS}
 )
-
-if (WIN32)
-    target_link_libraries(livim PRIVATE mf mfplat mfuuid ole32)   # Media Foundation + COM
-elseif (APPLE)
-    target_link_libraries(livim PRIVATE
-        "-framework AVFoundation" "-framework Foundation"
-        "-framework CoreMedia"    "-framework CoreVideo")
-endif()
 
 # Dawn loads the D3D shader compilers at run time, and only from its own directory. They are not
 # imports, so neither vcpkg nor GET_RUNTIME_DEPENDENCIES finds them; without them there is no GPU engine.
@@ -273,6 +271,8 @@ add_library(livim_testable STATIC
     src/export/BufferExportFrameSource.cpp
     src/export/Exporter.cpp
     src/export/FileExportFrameSource.cpp
+    src/export/RecordingBuffer.cpp
+    src/pipeline/PlaybackController.cpp
     src/processing/ChainBuilder.cpp
     src/processing/GrayscaleProcessor.cpp
     src/processing/MagnificationProcessor.cpp
@@ -286,12 +286,17 @@ add_library(livim_testable STATIC
     src/processing/wgpu/WgpuMagnificationProcessor.cpp
     src/processing/wgpu/WgpuMagnifyCore.cpp
     src/processing/wgpu/WgpuOps.cpp
-    src/processing/wgpu/WgpuUploadStage.cpp)
+    src/processing/wgpu/WgpuUploadStage.cpp
+    src/source/CameraSource.cpp
+    src/source/FileSource.cpp
+    src/source/SourceBase.cpp
+    ${LIVIM_CAMERA_SOURCE})
 target_include_directories(livim_testable
     PUBLIC src
     PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(livim_testable PUBLIC
-    livim_warnings opencv_core opencv_imgproc opencv_videoio dawn::webgpu_dawn)
+    livim_warnings opencv_core opencv_imgproc opencv_videoio dawn::webgpu_dawn
+    ${LIVIM_CAMERA_LIBS})
 add_dependencies(livim_testable livim_wgsl_gen)
 if (WIN32)
     add_dependencies(livim_testable livim_copy_dawn_dlls)
@@ -299,7 +304,8 @@ endif()
 
 foreach(_test
         chain_boundaries complexmat core_primitives export_formats gpu_failure gpu_probe
-        magnification_equivalence magnification_gain magnification_params playback_lossless
+        magnification_equivalence magnification_gain magnification_params playback_controller
+        playback_lossless
         spatial_filter status_health temporal_filter wgpu_ops)
     add_executable(test_${_test} tests/test_${_test}.cpp)
     target_link_libraries(test_${_test} PRIVATE livim_testable)

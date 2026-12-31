@@ -32,6 +32,9 @@ public:
     virtual void play() = 0;
     virtual void pause() = 0;
 
+    // While paused, emits the current frame again so changed settings show up. No-op while playing.
+    virtual void refresh() = 0;
+
     // Only meaningful for finite sources (files); no-op for a live camera.
     virtual void setLoop(bool /*enabled*/) {}
 

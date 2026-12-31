@@ -1,6 +1,8 @@
 #include "source/CameraSource.hpp"
 
 #include <chrono>
+#include <optional>
+#include <thread>
 #include <utility>
 
 #include "core/IFrameSink.hpp"
@@ -9,6 +11,13 @@
 #include "source/CameraEnumerator.hpp"
 
 namespace livim {
+namespace {
+
+// An unplugged camera fails every read at once, so reads are spaced out and then given up.
+constexpr std::chrono::milliseconds kReadRetryDelay{20};
+constexpr std::chrono::seconds kReadFailureLimit{2};
+
+} // namespace
 
 CameraSource::CameraSource(int deviceIndex, FrameQueue* out, FramePool* pool, Instrumentation* instr)
     : SourceBase(out, pool, instr), deviceIndex_(deviceIndex) {}
@@ -43,8 +52,12 @@ bool CameraSource::open() {
 void CameraSource::run() {
     // Never paced: reading slower than the hardware rate would grow latency and make the driver
     // silently drop frames.
+    std::optional<Timestamp> failingSince;
     while (!stopRequested()) {
-        waitWhilePaused();
+        if (waitWhilePaused() > Clock::duration::zero()) {
+            beginSegment();
+            failingSince.reset();
+        }
         if (stopRequested()) break;
 
         MutableFrameRef frame = acquireFrame();
@@ -53,17 +66,14 @@ void CameraSource::run() {
         if (!cap_.read(frame->cpu)) {
             if (stopRequested()) break;
             if (instr_) instr_->onSourceReadError();
-            continue; // assume a transient read failure and try again
+            if (!failingSince) failingSince = now();
+            if (now() - *failingSince >= kReadFailureLimit) break;
+            std::this_thread::sleep_for(kReadRetryDelay);
+            continue;
         }
+        failingSince.reset();
 
-        frame->seq = seq_++;
-        frame->captureTs = now();
-        frame->width = frame->cpu.cols;
-        frame->height = frame->cpu.rows;
-        const int channels = frame->cpu.channels();
-        frame->format = (channels == 1) ? PixelFormat::Gray8 : PixelFormat::BGR8;
-        setNativeChannels(channels);
-        frame->space = MemSpace::Cpu;
+        stampFrame(*frame);
         // No source PTS for a live feed; use the capture instant.
         frame->ptsUs = std::chrono::duration_cast<std::chrono::microseconds>(
                            frame->captureTs.time_since_epoch())

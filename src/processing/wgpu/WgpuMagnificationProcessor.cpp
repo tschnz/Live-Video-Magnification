@@ -39,7 +39,7 @@ FrameRef WgpuMagnificationProcessor::process(const FrameRef& in, const Processor
     const int levels = std::clamp(p.levels, 1, maxLevels);
     const int channels = in->wgpu->channels;
 
-    if (tracker_.update(cfg, levels, channels, size)) {
+    if (tracker_.update(cfg, levels, channels, size, in->segment)) {
         motion_.reset();
         riesz_.reset();
         color_.reset();

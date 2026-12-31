@@ -36,7 +36,7 @@ FrameRef MagnificationProcessor::process(const FrameRef& in, const ProcessorConf
     const cv::Size size = in->cpu.size();
 
     // Reset temporal state on any structural change (see StructuralTracker).
-    if (tracker_.update(cfg, levels, channels, size)) {
+    if (tracker_.update(cfg, levels, channels, size, in->segment)) {
         motion_.reset();
         color_.reset();
         riesz_.reset();

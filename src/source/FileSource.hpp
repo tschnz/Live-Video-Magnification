@@ -36,10 +36,11 @@ protected:
 
 private:
     std::int64_t effectiveOut() const; // out-point, or frameCount_ (or "infinite" if unknown)
+    void jumpTo(std::int64_t frame);
+    void parkAtEnd(std::int64_t lastFrame);
 
     std::string path_;
     cv::VideoCapture cap_;
-    std::uint64_t seq_ = 0;
     double reportedFps_ = 0.0;
     double frameIntervalUs_ = 0.0; // for the synthesized ptsUs
     std::int64_t frameCount_ = 0;  // 0 = unknown

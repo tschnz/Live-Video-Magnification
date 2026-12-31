@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <memory>
 #include <vector>
@@ -58,8 +59,8 @@ struct RieszState {
     void reset() { cur.reset(); old.reset(); lo.reset(); hi.reset(); }
 };
 
-// Tracks the last structural parameters (mode/levels/size/channels/preprocess geometry, and the
-// framerate in colour mode) so the caller can drop temporal state on a structural change -- the
+// Tracks the last structural parameters (mode/levels/size/channels/preprocess geometry/segment, and
+// the framerate in colour mode) so the caller can drop temporal state on a structural change -- the
 // equivalent of the reference GUI calling Magnificator::clearBuffer().
 struct StructuralTracker {
     MagnificationMode mode = MagnificationMode::None;
@@ -68,15 +69,16 @@ struct StructuralTracker {
     cv::Size size{0, 0};
     PreprocessParams preprocess{};
     double framerate = -1.0;
+    std::uint32_t segment = 0;
 
     // Returns true if a structural change occurred (caller must reset temporal state).
-    bool update(const ProcessorConfig& cfg, int lv, int ch, cv::Size sz) {
+    bool update(const ProcessorConfig& cfg, int lv, int ch, cv::Size sz, std::uint32_t seg) {
         const MagnificationParams& p = cfg.magnification;
         // The colour window length and its frequency bins depend on the framerate.
         const bool colorFramerateChanged =
             p.mode == MagnificationMode::Color && p.framerate != framerate;
         const bool change = p.mode != mode || lv != levels || sz != size || ch != channels ||
-                            cfg.preprocess != preprocess || colorFramerateChanged;
+                            seg != segment || cfg.preprocess != preprocess || colorFramerateChanged;
         if (change) {
             mode = p.mode;
             levels = lv;
@@ -84,6 +86,7 @@ struct StructuralTracker {
             channels = ch;
             preprocess = cfg.preprocess;
             framerate = p.framerate;
+            segment = seg;
         }
         return change;
     }
