@@ -21,7 +21,9 @@ Footage: [AVUM shaker testing](https://www.esa.int/ESA_Multimedia/Videos/2018/11
 - **Cameras**: Capture via V4L2, Media Foundation, AVFoundation.
 - **Comparison views**: processed, original, side-by-side, top/bottom - synced to the same frame.
 - **Real-time controls**: processing resolution (1/1–1/8), a drawable ROI, grayscale.
-- **Export**: MP4 (H.264), AVI (MJPG), or MKV (FFV1, lossless).
+- **CPU or GPU engine**: all three algorithms run on either, switchable during playback. The GPU
+  engine uses WebGPU (Vulkan on Linux, Direct3D 12 on Windows, Metal on macOS).
+- **Export**: MP4 (H.264), AVI (MJPG), or MKV (FFV1, lossless), from the GUI or the command line.
 - Light/dark theme following the OS.
 
 ## Installation
@@ -34,7 +36,8 @@ Prebuilt packages are on the [Releases](../../releases) page:
 | Windows  | NSIS `.exe`, portable `.zip` (x86_64) |
 | macOS    | `.dmg` (Apple Silicon)                |
 
-The video view needs OpenGL 3.3 (core profile).
+The video view needs OpenGL 3.3 (core profile). The GPU engine needs a Vulkan, Direct3D 12 or Metal
+driver. Without one, LiViM runs on the CPU.
 
 ### Before you start
 
@@ -47,7 +50,8 @@ The video view needs OpenGL 3.3 (core profile).
 
 Open a file or a camera, pick a **Display** mode (Processed / Original / Side-by-Side /
 Top-and-Bottom — Original doubles as the off switch, since it skips magnification entirely), then
-tune the **Processing** panel: resolution, ROI, grayscale, and the magnification parameters below.
+tune the **Processing** panel: engine, resolution, ROI, grayscale, and the magnification parameters
+below. The engine starts on GPU when one is available.
 Reset restores the current mode's defaults. F11 toggles fullscreen, Esc leaves it.
 
 | Parameter           | Motion (Laplace) | Motion (Phase) | Color | Meaning                                                                                |
@@ -67,14 +71,24 @@ The **FPS readout** in the bottom bar shows how well processing keeps up with th
 - **Videos** play back at the rate set next to the readout. If your machine can't keep up, playback
   slows down rather than dropping frames — nothing is buffered ahead, so use Export when you need
   the full-rate result.
-- **Cameras** run at whatever the hardware delivers, so frames are dropped under load. Lower the
-  processing resolution or shrink the ROI to keep up.
+- **Cameras** run at whatever the hardware delivers, so frames are dropped under load. Switch the
+  engine to GPU, lower the processing resolution or shrink the ROI to keep up.
 
 **Export** opens a dialog pre-filled with the current settings (layout, output fps, format, and for
 files a frame range). The render previews live in the main window and can be aborted at any point.
 File exports re-decode the chosen range at full quality; camera exports first record raw frames into
 RAM — which grows quickly, so recording stops automatically at 8 GB — and process them afterwards.
 *Video only, no audio.*
+
+### Command line
+
+`livim --input <file> --output <file>` exports without opening the GUI:
+
+```bash
+livim --input clip.mp4 --output pulse.mp4 --mode color --low 0.8 --high 1.5 --gpu
+```
+
+`livim --help` lists all options.
 
 ## Building from source
 
@@ -97,6 +111,9 @@ cmake --preset appleclang && cmake --build --preset appleclang-release
 `cmake --list-presets` shows what your machine offers; `*-release` is RelWithDebInfo, `*-debug` a
 debug build.
 
+`ctest --preset gcc-release` runs the tests. The GPU tests skip themselves on machines without a
+usable GPU. `build/gcc/RelWithDebInfo/bench_magnification` compares CPU and GPU throughput.
+
 ## References
 
 - Wu et al., [Eulerian Video Magnification](https://people.csail.mit.edu/mrub/evm/), SIGGRAPH 2012
@@ -110,7 +127,7 @@ debug build.
 
 GNU Affero General Public License v3.0 - see [LICENSE](LICENSE). A separate commercial license is
 available from the maintainer. Third-party components, dynamically linked: Qt 6 (LGPLv3), OpenCV
-(Apache-2.0), FFmpeg (LGPLv2.1+, no GPL components).
+(Apache-2.0), FFmpeg (LGPLv2.1+, no GPL components), Dawn (BSD-3-Clause).
 
 ## Slopclaimer
 
