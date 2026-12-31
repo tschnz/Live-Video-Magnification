@@ -8,6 +8,7 @@
 #include <QOpenGLShaderProgram>
 #include <QRubberBand>
 #include <QTimer>
+#include <QVBoxLayout>
 
 #include "core/GpuSupport.hpp"
 #include "core/Instrumentation.hpp"
@@ -69,6 +70,13 @@ DisplayWidget::DisplayWidget(QWidget* parent) : QOpenGLWidget(parent) {
                            " padding: 2px 6px; border-radius: 3px; font-weight: bold;");
         lbl->hide();
     }
+
+    noSourceHint_ = new QLabel(QStringLiteral("No video loaded or camera opened"), this);
+    noSourceHint_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    noSourceHint_->setStyleSheet("color: rgb(170,170,170); background-color: rgba(0,0,0,150);"
+                                 " padding: 2px 6px; border-radius: 3px;");
+    auto* hintLayout = new QVBoxLayout(this);
+    hintLayout->addWidget(noSourceHint_, 0, Qt::AlignCenter);
 }
 
 DisplayWidget::~DisplayWidget() {
@@ -304,6 +312,10 @@ void DisplayWidget::setViewMode(ViewMode mode) {
     // A paused view needs a new upload to switch.
     shown_.reset();
     update();
+}
+
+void DisplayWidget::setNoSourceHintVisible(bool visible) {
+    noSourceHint_->setVisible(visible);
 }
 
 QRectF DisplayWidget::letterboxRect(const QRectF& region) const {

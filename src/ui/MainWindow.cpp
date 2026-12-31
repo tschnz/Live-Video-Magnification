@@ -310,6 +310,7 @@ void MainWindow::showControls(SourceControlsView* view) {
 
 void MainWindow::closeSourceUi() {
     sourceOpen_ = false;
+    display_->setNoSourceHintVisible(true);
     currentFilePath_.clear();
     activeControls_ = nullptr;
     controlsStack_->setCurrentIndex(0);
@@ -478,6 +479,7 @@ void MainWindow::onOpenFile() {
     currentFilePath_ = path;
     sourceKind_ = SourceKind::File;
     sourceOpen_ = true;
+    display_->setNoSourceHintVisible(false);
     resetRoi(); // the new source has another geometry
     exportButton_->setEnabled(true);
     play();
@@ -501,6 +503,7 @@ void MainWindow::onOpenCamera() {
     currentFilePath_.clear();
     sourceKind_ = SourceKind::Camera;
     sourceOpen_ = true;
+    display_->setNoSourceHintVisible(false);
     resetRoi(); // the new source has another geometry
     exportButton_->setEnabled(true);
     play();

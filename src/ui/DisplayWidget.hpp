@@ -43,6 +43,7 @@ public:
     void setInstrumentation(Instrumentation* instr) { instr_ = instr; }
 
     void setViewMode(ViewMode mode);
+    void setNoSourceHintVisible(bool visible);
 
     // While enabled, dragging a rectangle emits roiSelected.
     void setRoiDrawingEnabled(bool enabled);
@@ -99,6 +100,7 @@ private:
 
     // Drawing text with QPainter would conflict with our GL state.
     QLabel* paneLabel_[2] = {nullptr, nullptr};
+    QLabel* noSourceHint_ = nullptr;
 
     // Layout the labels were last positioned for.
     int labelLayoutW_ = -1, labelLayoutH_ = -1, labelLayoutMode_ = -1;
