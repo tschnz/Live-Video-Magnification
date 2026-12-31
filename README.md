@@ -1,8 +1,8 @@
 # LiViM
 
-**Live Video Magnification** amplifies motion and color changes too subtle to see by eye — live from a
-webcam or a video file. It implements the MIT CSAIL Eulerian video magnification techniques
-([References](#references)) with a Qt 6 GUI.
+**Live Video Magnification** amplifies motion and color changes too subtle to see by eye. It works
+live on a webcam or on a video file, and uses the Eulerian video magnification methods from
+[MIT CSAIL](#references).
 
 | Dark                               | Light                                |
 | ---------------------------------- | ------------------------------------ |
@@ -13,114 +13,129 @@ Footage: [AVUM shaker testing](https://www.esa.int/ESA_Multimedia/Videos/2018/11
 
 ## Features
 
-- Three magnification algorithms:
-  - **Motion (Laplace)** - Laplacian pyramid + temporal IIR bandpass; classic Eulerian motion.
-  - **Motion (Phase)** - phase-based on a Riesz pyramid + Butterworth bandpass; less noise.
-  - **Color** - Gaussian pyramid + ideal bandpass over a rolling window (e.g. blood flow).
-- **Videos**: Frame-accurate timeline (scrub, in/out trim, loop) and manual playback speed control.
-- **Cameras**: Capture via V4L2, Media Foundation, AVFoundation.
-- **Comparison views**: processed, original, side-by-side, top/bottom - synced to the same frame.
-- **Real-time controls**: processing resolution (1/1–1/8), a drawable ROI, grayscale.
-- **CPU or GPU engine**: all three algorithms run on either, switchable during playback. The GPU
-  engine uses WebGPU (Vulkan on Linux, Direct3D 12 on Windows, Metal on macOS).
-- **Export**: MP4 (H.264), AVI (MJPG), or MKV (FFV1, lossless), from the GUI or the command line.
-- Light/dark theme following the OS.
+- Motion magnification with a Laplacian pyramid, or phase-based with a Riesz pyramid (less noise)
+- Color magnification, for example to show blood flow
+- Live camera input and video files
+- GPU processing through WebGPU (Vulkan, Direct3D 12, Metal), with a CPU fallback
+- Side-by-side comparison with the original
+- Region of interest and reduced processing resolution for slower machines
+- Export to MP4, AVI or lossless MKV, also [headless](#headless-export)
 
 ## Installation
 
-Prebuilt packages are on the [Releases](../../releases) page:
+Download a package from the [Releases](../../releases) page:
 
-| Platform | Files                                 |
-| -------- | ------------------------------------- |
-| Linux    | `.deb`, `.rpm`, `.AppImage` (x86_64)  |
-| Windows  | NSIS `.exe`, portable `.zip` (x86_64) |
-| macOS    | `.dmg` (Apple Silicon)                |
+| Platform | Files                                              |
+| -------- | -------------------------------------------------- |
+| Linux    | `.deb`, `.rpm`, `.AppImage` (x86_64, glibc 2.35+)  |
+| Windows  | `.exe` installer, portable `.zip` (x86_64)         |
+| macOS    | `.dmg` (Apple Silicon)                             |
 
-The video view needs OpenGL 3.3 (core profile). The GPU engine needs a Vulkan, Direct3D 12 or Metal
-driver. Without one, LiViM runs on the CPU.
+The video view needs OpenGL 3.3. The GPU engine needs a Vulkan, Direct3D 12 or Metal driver. Without
+one, LiViM runs on the CPU.
 
-### Before you start
+The packages are not signed, so macOS and Windows block the first start:
 
-- **macOS** - Gatekeeper blocks the app. Right-click → Open once, or
-  `xattr -dr com.apple.quarantine /Applications/livim.app`.
-- **Windows** - SmartScreen warns on the installer; click "More info" → "Run anyway".
-- **Linux** - Camera access needs your user in the `video` group.
+- macOS: run `xattr -dr com.apple.quarantine /Applications/livim.app`, or try to open the app once and
+  then allow it under System Settings > Privacy & Security.
+- Windows: in the SmartScreen dialog, click "More info", then "Run anyway".
+
+On Linux, camera access may require your user to be in the `video` group. The AppImage must be made
+executable (`chmod +x`) and can be updated with
+[AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate).
 
 ## Usage
 
-Open a file or a camera, pick a **Display** mode (Processed / Original / Side-by-Side /
-Top-and-Bottom — Original doubles as the off switch, since it skips magnification entirely), then
-tune the **Processing** panel: engine, resolution, ROI, grayscale, and the magnification parameters
-below. The engine starts on GPU when one is available.
-Reset restores the current mode's defaults. F11 toggles fullscreen, Esc leaves it.
+Open a file or a camera and choose what to show under **Display**: Processed, Original, Side-by-Side or
+Top-and-Bottom. Original turns magnification off. The engine starts on the GPU if one is available. F11
+toggles fullscreen, Esc leaves it.
 
-| Parameter           | Motion (Laplace) | Motion (Phase) | Color | Meaning                                                                                |
-| ------------------- | :--------------: | :------------: | :---: | -------------------------------------------------------- |
-| Amplification       |        ✓         |       ✓        |   ✓   | Effect strength (also amplifies noise).                                                |
-| Cutoff Wavelength   |        ✓         |       ✓        |   –   | Spatial cutoff (%); higher = coarser structures / less noise.                          |
-| Frequency band (Hz) |        ✓         |       ✓        |   ✓   | Temporal passband, dual-handle slider (also BPM), capped at Nyquist (Capture FPS ÷ 2). |
-| Chroma attenuation  |        ✓         |       –        |   –   | How much color is carried with the magnified motion.                                   |
-| Levels              |        ✓         |       ✓        |   ✓   | Pyramid depth; higher = larger spatial scale of the effect.                            |
+The settings panel holds the engine, resolution, ROI, grayscale and the magnification parameters:
 
-**Capture FPS** is the true footage rate the temporal filters use to compute the Hz band. For
-high-speed footage played back slowly, set the real capture rate (e.g. 1000) regardless of playback
-rate.
+| Parameter          | Laplace | Phase | Color | Meaning                                                             |
+| ------------------ | :-----: | :---: | :---: | ------------------------------------------------------------------- |
+| Capture FPS        |    ✓    |   ✓   |   ✓   | Frame rate the footage was recorded at.                             |
+| Amplification      |    ✓    |   ✓   |   ✓   | Strength of the effect. Also amplifies noise.                       |
+| Cutoff Wavelength  |    ✓    |   ✓   |       | Higher values ignore finer structures and reduce noise.             |
+| Frequency          |    ✓    |   ✓   |   ✓   | Band to amplify, in Hz and BPM. The upper limit is Capture FPS / 2. |
+| Chroma attenuation |    ✓    |       |       | Higher values keep more color in the magnified motion.              |
+| Levels             |    ✓    |   ✓   |   ✓   | Pyramid depth. More levels reach larger structures.                 |
 
-The **FPS readout** in the bottom bar shows how well processing keeps up with the source:
+Reset restores the defaults of the current mode.
 
-- **Videos** play back at the rate set next to the readout. If your machine can't keep up, playback
-  slows down rather than dropping frames — nothing is buffered ahead, so use Export when you need
-  the full-rate result.
-- **Cameras** run at whatever the hardware delivers, so frames are dropped under load. Switch the
-  engine to GPU, lower the processing resolution or shrink the ROI to keep up.
+For high-speed footage that plays back slowly, set **Capture FPS** to the real recording rate (e.g.
+1000). Otherwise the frequency band is wrong. It does not change the playback speed.
 
-**Export** opens a dialog pre-filled with the current settings (layout, output fps, format, and for
-files a frame range). The render previews live in the main window and can be aborted at any point.
-File exports re-decode the chosen range at full quality; camera exports first record raw frames into
-RAM — which grows quickly, so recording stops automatically at 8 GB — and process them afterwards.
-*Video only, no audio.*
+If processing is too slow, files play slower but keep every frame, while cameras drop frames. Switch to
+the GPU engine, lower the resolution or shrink the ROI.
 
-### Command line
+### Export
 
-`livim --input <file> --output <file>` exports without opening the GUI:
+The export dialog starts with the current settings. You can also choose the layout, output frame rate,
+format and, for files, the frame range. Exports have no audio.
+
+MP4 uses H.264 if an encoder is available and MPEG-4 Part 2 otherwise. The Linux packages always write
+MPEG-4 Part 2, because their FFmpeg build has no H.264 encoder.
+
+Camera exports record uncompressed frames to RAM first and process them afterwards. Recording stops at
+8 GB.
+
+### Headless export
 
 ```bash
-livim --input clip.mp4 --output pulse.mp4 --mode color --low 0.8 --high 1.5 --gpu
+livim --input face.mp4 --output pulse.mp4 --mode color --low 0.8 --high 1.5 --gpu
 ```
 
-`livim --help` lists all options.
+This runs without a window or display. It uses the CPU unless you pass `--gpu`. `livim --help` lists all
+options.
 
 ## Building from source
 
-Dependencies (Qt 6, OpenCV, FFmpeg) are built by [vcpkg](https://vcpkg.io); the first
-configure compiles them (~30–90 min, once). You need a C++20 compiler, CMake ≥ 3.25, Ninja, nasm,
-and vcpkg with `VCPKG_ROOT` set.
+You need a C++20 compiler, CMake 3.25 or newer, Ninja, nasm and [vcpkg](https://vcpkg.io) with
+`VCPKG_ROOT` set. The first configure compiles Qt, OpenCV, FFmpeg and Dawn, which can take an hour or
+more.
+
+Linux also needs `patchelf` from your package manager. The script installs the other system packages
+through apt, dnf or pacman, and sets up vcpkg:
 
 ```bash
-# Linux - setup-linux.sh installs system packages (apt/dnf/pacman) and bootstraps vcpkg
 scripts/setup-linux.sh --configure
-cmake --build --preset gcc-release && ./build/gcc/RelWithDebInfo/livim
-
-# Windows (x64 Native Tools prompt) - needs VS 2022 with the C++ CMake tools
-cmake --preset msvc && cmake --build --preset msvc-release
-
-# macOS - xcode-select --install; brew install cmake ninja nasm pkg-config
-cmake --preset appleclang && cmake --build --preset appleclang-release
+cmake --build --preset gcc-release
+./build/gcc/RelWithDebInfo/livim
 ```
 
-`cmake --list-presets` shows what your machine offers; `*-release` is RelWithDebInfo, `*-debug` a
-debug build.
+Windows, in the x64 Native Tools prompt of Visual Studio 2022 with the C++ CMake tools:
 
-`ctest --preset gcc-release` runs the tests. The GPU tests skip themselves on machines without a
-usable GPU. `build/gcc/RelWithDebInfo/bench_magnification` compares CPU and GPU throughput.
+```bat
+cmake --preset msvc
+cmake --build --preset msvc-release
+```
+
+macOS, with Xcode 16 or newer:
+
+```bash
+brew install cmake ninja nasm pkg-config autoconf autoconf-archive automake libtool
+cmake --preset appleclang
+cmake --build --preset appleclang-release
+```
+
+The `*-release` presets build RelWithDebInfo, the `*-debug` presets build Debug. `cmake --list-presets`
+lists the compilers for your platform.
+
+`ctest --preset gcc-release` runs the tests. GPU tests are skipped without a usable GPU.
+`build/gcc/RelWithDebInfo/bench_magnification` compares CPU and GPU throughput.
+
+`cmake --workflow --preset linux-dist` (or `windows-dist`, `macos-dist`) builds the packages into
+`dist/`. Afterwards, `packaging/make-appimage.sh` turns the same Release build into an AppImage. It needs
+`zsyncmake`.
 
 ## References
 
-- Wu et al., [Eulerian Video Magnification](https://people.csail.mit.edu/mrub/evm/), SIGGRAPH 2012
-  - Motion (Laplace) and Color.
+- Wu et al., [Eulerian Video Magnification](https://people.csail.mit.edu/mrub/evm/), SIGGRAPH 2012.
+  Motion (Laplace) and Color.
 - Wadhwa et al., [Phase-Based Video Motion Processing](https://people.csail.mit.edu/nwadhwa/phase-video/),
   SIGGRAPH 2013, and [Riesz Pyramids for Fast Phase-Based Video Magnification](https://people.csail.mit.edu/nwadhwa/riesz-pyramid/),
-  ICCP 2014 - Motion (Phase).
+  ICCP 2014. Motion (Phase).
 - MIT CSAIL [video magnification project](https://people.csail.mit.edu/mrub/vidmag/).
 
 ## License
