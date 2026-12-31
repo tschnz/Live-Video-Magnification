@@ -1,203 +1,207 @@
-# Build & publish livim (Linux/Windows/macOS) on every version tag.
-#   git tag v0.1.0 && git push origin v0.1.0  ->  a GitHub Release with all three OSes' packages.
-# Each runner runs `cmake --workflow --preset <os>-dist` (configure -> Release build -> package). The
-# vcpkg `files` binary cache (persisted via actions/cache) turns the ~1-2h cold from-source
-# Qt/OpenCV/ffmpeg build into a minutes-long restore.
+# Builds, starts and publishes the packages for Linux, Windows and macOS.
+#   git tag v0.2.0 && git push origin v0.2.0  -> GitHub Release with every package
+#   Actions > Release > Run workflow          -> same build, packages stay on the run for 7 days
+# The tag must match project(LiViM VERSION ...) in CMakeLists.txt.
+# Building without cached dependencies takes one to two hours. The cache only saves time.
 #
-# actions/cache restore is scoped to the saving ref + the default branch, so the cache MUST be saved
-# from main (warm-vcpkg-cache.yml on dep pushes + the weekly schedule below); tag builds only restore.
-# Public repos build free; private repos bill minutes Linux 1x / Windows 2x / macOS 10x.
+# Runner images end on: windows-2022 not announced, macos-15 2027-11-29, ubuntu-24.04 not announced.
+# Announcements: https://github.com/actions/runner-images/labels/Announcement
 name: Release
 
 on:
   push:
     tags: ['v*']
-  workflow_dispatch: {}      # manual run -> DRAFT release (pipeline test)
-  workflow_call: {}          # reused by warm-vcpkg-cache.yml to warm the cache on main
-  schedule:
-    - cron: '23 5 * * 1'     # weekly re-warm; actions/cache evicts entries idle >7 days
+  workflow_dispatch:
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
 
 env:
-  # Persist vcpkg's compiled deps via the `files` provider (vcpkg dropped its x-gha cache in Apr 2025).
-  VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-binary-cache,readwrite"
-  # Overlay triplets build deps Release-only when set (~halves build time/disk); unset locally keeps Debug too.
+  # The overlay triplets skip the Debug build of every dependency when this is set.
   LIVIM_CI_RELEASE_ONLY: "1"
-  VCPKG_OVERLAY_TRIPLETS: "${{ github.workspace }}/triplets"
+  # Runner disks are too small to keep the build trees of Qt, OpenCV and Dawn.
+  LIVIM_VCPKG_INSTALL_OPTIONS: --clean-after-build
 
 jobs:
   build:
-    name: Build & package (${{ matrix.os }})
+    name: Build ${{ matrix.os }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 350     # cold from-source Qt build (Windows ~3h); cached runs are minutes
+    container: ${{ matrix.container }}
+    timeout-minutes: 350
     strategy:
-      fail-fast: false       # one OS failing must not cancel the others
+      fail-fast: false
       matrix:
         include:
-          - { os: linux,       runner: ubuntu-22.04, preset: linux-dist }    # glibc floor
-          - { os: windows,     runner: windows-2022, preset: windows-dist }
-          - { os: macos-arm64, runner: macos-15,     preset: macos-dist }    # Apple Silicon
+          # The container decides which glibc the packages need: 22.04 has 2.35.
+          - { os: linux,       runner: ubuntu-24.04, container: 'ubuntu:22.04', preset: linux-dist }
+          # windows-2022 has NSIS and Visual Studio 2022. windows-2025 has neither.
+          - { os: windows,     runner: windows-2022, container: '',             preset: windows-dist }
+          - { os: macos-arm64, runner: macos-15,     container: '',             preset: macos-dist }
     steps:
-      - uses: actions/checkout@v5
-
-      # vcpkg's ABI hash includes the compiler, so key the cache on the runner image: a toolchain
-      # bump rotates the key (new tree persists) instead of colliding with the old immutable entry.
-      - name: Identify runner image
-        id: runner-image
-        shell: bash
-        run: echo "tag=${ImageOS:-$RUNNER_OS}-${ImageVersion:-local}" >> "$GITHUB_OUTPUT"
-
-      # Restore vcpkg's binary cache. Only entries saved on main are restorable here (see header);
-      # restore/save are split so a failure in a later step can't discard freshly built ports.
-      - name: Restore vcpkg-built dependencies
-        id: vcpkg-cache
-        uses: actions/cache/restore@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: ${{ github.workspace }}/vcpkg-binary-cache
-          key: vcpkg-${{ matrix.os }}-${{ steps.runner-image.outputs.tag }}-${{ hashFiles('vcpkg.json', 'triplets/**', 'CMakePresets.json') }}
-          restore-keys: |
-            vcpkg-${{ matrix.os }}-${{ steps.runner-image.outputs.tag }}-
-            vcpkg-${{ matrix.os }}-
+          persist-credentials: false
 
-      # Pin vcpkg to vcpkg.json's builtin-baseline: the preinstalled vcpkg is older and lacks the
-      # pinned port versions. The cache is keyed by package ABI, so a fresh clone still restores.
+      - name: Check that the tag matches the CMake version
+        if: github.ref_type == 'tag'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -qF "project(LiViM VERSION ${version%%-*} " CMakeLists.txt \
+            || { echo "::error::Tag $GITHUB_REF_NAME does not match the version in CMakeLists.txt"; exit 1; }
+
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          ./scripts/setup-linux.sh --packages-only
+          apt-get install -y ca-certificates file patchelf python3-venv rpm xvfb zstd zsync
+
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install nasm ninja pkg-config autoconf autoconf-archive automake libtool
+
+      # Caches are visible to the ref that saved them and to main, so a run on main speeds up later tags.
+      - name: Restore vcpkg-built dependencies
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: vcpkg-binary-cache
+          key: vcpkg-${{ matrix.os }}-
+          restore-keys: vcpkg-${{ matrix.os }}-
+
+      # The runner's own vcpkg is older than the manifest baseline and lacks the pinned port versions.
+      # The paths use $GITHUB_WORKSPACE because github.workspace names a host path inside a container.
       - name: Set up vcpkg at the manifest baseline
-        shell: bash
         run: |
           baseline=$(sed -n 's/.*"builtin-baseline" *: *"\([0-9a-f]*\)".*/\1/p' vcpkg.json)
-          echo "vcpkg baseline: $baseline"
           git clone https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
           git -C "$RUNNER_TEMP/vcpkg" checkout "$baseline"
-          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+          {
+            echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg"
+            echo "VCPKG_BINARY_SOURCES=clear;files,$GITHUB_WORKSPACE/vcpkg-binary-cache,readwrite"
+            echo "VCPKG_OVERLAY_TRIPLETS=$GITHUB_WORKSPACE/triplets"
+          } >> "$GITHUB_ENV"
 
-      - name: Bootstrap vcpkg (Unix)
+      - name: Bootstrap vcpkg (Linux, macOS)
         if: runner.os != 'Windows'
-        run: "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh -disableMetrics"
+        run: |
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+
       - name: Bootstrap vcpkg (Windows)
         if: runner.os == 'Windows'
         shell: cmd
         run: '"%RUNNER_TEMP%\vcpkg\bootstrap-vcpkg.bat" -disableMetrics'
 
-      - name: Install Linux build deps
+      # Ubuntu 22.04 packages CMake 3.22. The presets need 3.25.
+      - name: Use vcpkg's CMake (Linux)
         if: runner.os == 'Linux'
-        run: ./scripts/setup-linux.sh          # canonical apt list
+        run: dirname "$("$VCPKG_ROOT/vcpkg" fetch cmake | tail -1)" >> "$GITHUB_PATH"
 
-      - name: Install rpmbuild (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get install -y rpm        # CPack's RPM generator needs it
-
-      # Reclaim ~20-25 GB; the cold from-source build otherwise exhausts the OS disk. Keep
-      # /opt/hostedtoolcache (Node lives there and later steps need it).
-      - name: Free disk space (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
-                      /usr/local/.ghcup /usr/local/share/boost
-          sudo docker image prune --all --force || true
-          df -h /
-
-      - name: Install macOS build deps
-        if: runner.os == 'macOS'
-        run: brew install nasm ninja pkg-config autoconf autoconf-archive automake libtool
-
-      # Dawn's shader compiler needs C++20 features that AppleClang gained in Xcode 16.
-      - name: Select Xcode 16
-        if: runner.os == 'macOS'
-        run: |
-          xcode=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
-          if [ -z "$xcode" ]; then
-            echo "::error::No stable Xcode 16 on this image; available:"; ls /Applications | grep -i xcode
-            exit 1
-          fi
-          sudo xcode-select -s "$xcode/Contents/Developer"
-          xcodebuild -version && clang++ --version
-
-      - name: Set up MSVC toolchain (Windows)
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1           # puts cl on PATH for the Ninja build
-
-      - name: Ensure NSIS installer generator (Windows)
-        if: runner.os == 'Windows'
-        run: choco install nsis -y --no-progress
-
-      - name: Build & package
-        shell: bash
+      - name: Build and package (Linux, macOS)
+        if: runner.os != 'Windows'
         run: cmake --workflow --preset ${{ matrix.preset }}
 
-      # Save the cache once the deps build has succeeded (later steps must not discard it). Skipped on
-      # an exact-key hit and on tag runs (tag-scoped saves are unreachable by other refs).
-      - name: Save vcpkg-built dependencies
-        if: github.ref_type != 'tag' && steps.vcpkg-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ github.workspace }}/vcpkg-binary-cache
-          key: vcpkg-${{ matrix.os }}-${{ steps.runner-image.outputs.tag }}-${{ hashFiles('vcpkg.json', 'triplets/**', 'CMakePresets.json') }}
+      # Ninja needs the MSVC environment that vcvars64.bat sets up. The script also points VCPKG_ROOT at
+      # Visual Studio's own vcpkg, which changes with the runner image.
+      - name: Build and package (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          set "VCPKG_ROOT=%RUNNER_TEMP%\vcpkg"
+          cmake --workflow --preset ${{ matrix.preset }}
 
-      # Linux also ships a portable AppImage (the one format CPack can't produce).
+      # Runs after a failed or cancelled build too, so a rerun continues where this one stopped.
+      - name: Save vcpkg-built dependencies
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: vcpkg-binary-cache
+          key: vcpkg-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: Build AppImage (Linux)
         if: runner.os == 'Linux'
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: 1          # runners have no FUSE
         run: ./packaging/make-appimage.sh
 
+      # --ui-screenshot opens the main window, saves a picture of it and exits.
+      - name: Start the packaged app (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1          # containers have no FUSE
+        run: |
+          xvfb-run -a dist/LiViM-*.AppImage --ui-screenshot appimage.bmp
+          apt-get install -y ./dist/LiViM-*.deb
+          xvfb-run -a livim --ui-screenshot deb.bmp
+          test -s appimage.bmp && test -s deb.bmp
+
+      - name: Start the packaged app (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        run: |
+          7z x -y -ounzipped dist/LiViM-*.zip > /dev/null
+          unzipped/LiViM-*/livim.exe --ui-screenshot zip.bmp
+          test -s zip.bmp
+
+      - name: Start the packaged app (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
+          mkdir dmg
+          hdiutil attach dist/LiViM-*.dmg -nobrowse -mountpoint dmg
+          dmg/*.app/Contents/MacOS/livim --ui-screenshot dmg.bmp
+          test -s dmg.bmp
+
       - name: Upload packages
-        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'   # warm runs publish nothing
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-${{ matrix.os }}
-          retention-days: 7                    # only needs to outlive the release job; cuts billed storage
-          # Only the root-level installers (+ AppImage). NOT dist/**: CPack's _CPack_Packages/ staging
-          # tree is tens of thousands of files and OOMs the upload action just enumerating it.
+          retention-days: 7
+          if-no-files-found: error
+          # Not dist/**: CPack's staging tree under dist/ holds tens of thousands of files.
           path: |
             dist/*.deb
             dist/*.rpm
+            dist/*.AppImage
+            dist/*.AppImage.zsync
             dist/*.dmg
             dist/*.exe
             dist/*.zip
-            dist/*.AppImage
-          if-no-files-found: error
 
   release:
     name: Publish GitHub Release
-    # Only real tags and manual dispatches publish; warm runs exist only to save the cache on main.
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    if: github.ref_type == 'tag'
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
-      contents: write                          # create/update the Release
-      id-token: write                          # OIDC token for the attestation
-      attestations: write                      # record build-provenance attestation
+      contents: write        # create the release
+      id-token: write        # sign the attestation
+      attestations: write    # store the attestation
     steps:
-      - name: Collect every OS's packages
-        uses: actions/download-artifact@v4
+      - name: Collect the packages of every OS
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: packages-*
           path: dist
           merge-multiple: true
 
-      # One SHA256SUMS.txt over all artifacts (sorted, excludes itself); `sha256sum -c`-friendly.
-      - name: Generate SHA256SUMS.txt
-        working-directory: dist
-        run: sha256sum $(find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%P\n' | sort) > SHA256SUMS.txt
-
-      # Keyless (OIDC) build provenance; verify with `gh attestation verify <file> --repo <repo>`.
-      # Unavailable on user-owned private repos (API 403s), so skip while private; SHA256SUMS.txt covers integrity.
+      # Verify a download with: gh attestation verify <file> --repo tschnz/Live-Video-Magnification
       - name: Attest build provenance
-        if: ${{ !github.event.repository.private }}
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/*
 
       - name: Publish
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/**
-          generate_release_notes: true
-          # Real tag -> published release on that tag; manual run -> safe DRAFT.
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('dryrun-{0}', github.run_number) }}
-          draft: ${{ github.ref_type != 'tag' }}
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          fail_on_unmatched_files: true
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
+        run: |
+          sha256sum * > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt .
+          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes $PRERELEASE
