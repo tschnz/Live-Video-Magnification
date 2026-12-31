@@ -53,6 +53,8 @@ add_custom_target(livim_wgsl_gen DEPENDS "${LIVIM_WGSL_HEADER}")
 
 qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/app/main.cpp
+    src/app/HeadlessExport.hpp
+    src/app/HeadlessExport.cpp
     src/core/Clock.hpp
     src/core/Frame.hpp
     src/core/BoundedQueue.hpp
