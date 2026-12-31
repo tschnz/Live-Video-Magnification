@@ -14,8 +14,6 @@
 #include "processing/MagnificationParamsUi.hpp"
 #include "processing/magnification/MagnifyCore.hpp"
 
-// Synthetic scenes with a known motion or colour change, magnified through the export chain.
-
 using namespace livim;
 
 namespace {
@@ -54,7 +52,7 @@ cv::Mat flat(double level) {
     return img;
 }
 
-// Position of the grating, from the phase of its spatial frequency.
+// From the phase of the grating's spatial frequency.
 double gratingShift(const cv::Mat& img) {
     double re = 0.0, im = 0.0;
     for (int y = 40; y < img.rows - 40; ++y)
@@ -95,7 +93,7 @@ private:
     std::uint64_t seq_ = 0;
 };
 
-// Least-squares gain of `out` against `in` over whole periods, with any phase lag.
+// Least-squares fit over whole periods.
 struct Gain {
     double magnitude, lagDeg;
 };

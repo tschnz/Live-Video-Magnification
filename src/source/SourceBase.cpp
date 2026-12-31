@@ -20,7 +20,6 @@ void SourceBase::start() {
     if (thread_.joinable()) return;
     thread_ = std::thread([this] {
         run();
-        // Distinguish a natural end (EOF) from an external stop().
         finished_.store(!stop_.load(std::memory_order_acquire), std::memory_order_release);
     });
 }
@@ -119,11 +118,10 @@ void SourceBase::paceFrame() {
     }
     nextDeadline_ += interval;
     if (t >= nextDeadline_) {
-        nextDeadline_ = now(); // behind: drop the deficit, resume cadence from now (never sprint)
+        nextDeadline_ = now(); // too late: continue from now without catching up
         return;
     }
-    // Sleep in slices: sleep_until is not interruptible, so cap each slice so a concurrent stop()
-    // is observed within ~20 ms.
+    // sleep_until cannot be interrupted, so sleep in slices to notice stop() within 20 ms.
     while (!stopRequested()) {
         const Timestamp n = now();
         if (n >= nextDeadline_) break;

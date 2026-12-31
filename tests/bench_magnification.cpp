@@ -111,14 +111,14 @@ double benchmarkProcessor(IProcessor* proc, Backend backend, MagnificationMode m
         if (backend == Backend::WebGpu) WgpuContext::instance()->drain();
     };
 
-    // Colour mode reaches its steady state only once the temporal window is full.
+    // Color mode is only representative once its window is full.
     const int warm =
         (mode == MagnificationMode::Color ? optimalColorBufferSize(cfg.magnification.framerate) : 0) + 4;
     for (int i = 0; i < warm; ++i)
         proc->process(makeFrameRef(makeFrame(i, sz), static_cast<std::uint64_t>(i), backend), cfg);
     drain();
 
-    // Generated and uploaded up front, to keep both out of the timed region.
+    // Before the timer starts.
     std::vector<FrameRef> inputs;
     inputs.reserve(static_cast<std::size_t>(nframes));
     for (int i = 0; i < nframes; ++i)

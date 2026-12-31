@@ -63,8 +63,7 @@ namespace {
 
 using cd = std::complex<double>;
 
-// An ordering on complex that lets real roots dominate.
-bool sortComplex(cd x, cd y) {
+bool lessByRealPart(cd x, cd y) {
     if (std::real(x) < std::real(y)) return true;
     if (std::real(y) < std::real(x)) return false;
     return std::imag(x) < std::imag(y);
@@ -72,11 +71,11 @@ bool sortComplex(cd x, cd y) {
 bool hasPosImag(const cd& z) { return std::imag(z) > 0; }
 bool hasNegImag(const cd& z) { return std::imag(z) < 0; }
 
-// Polynomial coefficients for `roots`, kept sorted with sortComplex() to maintain precision.
+// Sorting the roots by real part keeps precision.
 std::vector<cd> polynomialCoefficients(std::vector<cd> roots) {
     std::vector<cd> coeffs(roots.size() + 1, 0.0);
     coeffs[0] = 1.0;
-    std::sort(roots.begin(), roots.end(), sortComplex);
+    std::sort(roots.begin(), roots.end(), lessByRealPart);
     unsigned sofar = 1;
     for (unsigned k = 0; k < roots.size(); ++k) {
         const cd w = -roots[k];
@@ -88,10 +87,10 @@ std::vector<cd> polynomialCoefficients(std::vector<cd> roots) {
 
     std::vector<cd> pos_roots = roots;
     pos_roots.erase(std::remove_if(pos_roots.begin(), pos_roots.end(), hasNegImag), pos_roots.end());
-    std::sort(pos_roots.begin(), pos_roots.end(), sortComplex);
+    std::sort(pos_roots.begin(), pos_roots.end(), lessByRealPart);
     std::vector<cd> neg_roots = roots;
     neg_roots.erase(std::remove_if(neg_roots.begin(), neg_roots.end(), hasPosImag), neg_roots.end());
-    std::sort(neg_roots.begin(), neg_roots.end(), sortComplex);
+    std::sort(neg_roots.begin(), neg_roots.end(), lessByRealPart);
 
     const bool same = neg_roots.size() == pos_roots.size() &&
                       std::equal(pos_roots.begin(), pos_roots.end(), neg_roots.begin());
@@ -100,7 +99,6 @@ std::vector<cd> polynomialCoefficients(std::vector<cd> roots) {
     return result;
 }
 
-// Write into a and b the real polynomial transfer function coefficients from gain, zeros and poles.
 void zerosPolesToTransferCoefficients(std::vector<cd> zeros, std::vector<cd> poles, double gain,
                                       std::vector<cd>& a, std::vector<cd>& b) {
     a = polynomialCoefficients(poles);
@@ -108,14 +106,12 @@ void zerosPolesToTransferCoefficients(std::vector<cd> zeros, std::vector<cd> pol
     for (unsigned k = 0; k < b.size(); ++k) b[k] *= gain;
 }
 
-// Normalize the polynomial representation of the real transfer coefficients in a and b.
 void normalizeCoeffs(std::vector<cd>& b, std::vector<cd>& a) {
     const cd leading = a.front();
     for (unsigned k = 0; k < a.size(); ++k) a[k] = (leading == 0.0) ? 0.0 : a[k] / leading;
     for (unsigned k = 0; k < b.size(); ++k) b[k] = (leading == 0.0) ? 0.0 : b[k] / leading;
 }
 
-// Return the binomial coefficient: n choose k.
 unsigned choose(unsigned n, unsigned k) {
     if (k > n) return 0;
     if (k * 2 > n) k = n - k;
@@ -128,8 +124,7 @@ unsigned choose(unsigned n, unsigned k) {
     return result;
 }
 
-// Use the bilinear transform to convert the analog filter coefficients in
-// a and b into a digital filter for the sampling frequency fs (1/T).
+// Analog to digital filter at the sampling frequency fs.
 void bilinearTransform(std::vector<cd>& b, std::vector<cd>& a, double fs) {
     const unsigned D = static_cast<unsigned>(a.size() - 1);
     const unsigned N = static_cast<unsigned>(b.size() - 1);
@@ -162,8 +157,7 @@ void bilinearTransform(std::vector<cd>& b, std::vector<cd>& a, double fs) {
     b = bprime;
 }
 
-// Transform the a/b transfer-function coefficients into a low-pass filter with cutoff w0.
-// Assumes the transfer function has only real coefficients.
+// Assumes real coefficients.
 void toLowpass(std::vector<cd>& b, std::vector<cd>& a, double w0) {
     std::vector<double> pwo;
     const int d = static_cast<int>(a.size());
@@ -185,8 +179,7 @@ void toLowpass(std::vector<cd>& b, std::vector<cd>& a, double w0) {
     normalizeCoeffs(b, a);
 }
 
-// Zeros, poles and gain for a filter of order N in normalized Butterworth form. The gain is
-// always 1.0, but parameterized to agree with textbooks.
+// The gain is always 1.0 and only returned to match the textbook form.
 void prototypeAnalogButterworth(unsigned N, std::vector<cd>& zeros, std::vector<cd>& poles,
                                 double& gain) {
     static const cd j = cd(0, 1.0);
@@ -198,8 +191,7 @@ void prototypeAnalogButterworth(unsigned N, std::vector<cd>& zeros, std::vector<
 
 } // namespace
 
-// Tangentially warps the Wn input analog frequency to the w0 bandpass cutoff of the resulting
-// digital filter. See http://www.robots.ox.ac.uk/~sjrob/Teaching/SP/l6.pdf
+// Wn is prewarped to w0, see http://www.robots.ox.ac.uk/~sjrob/Teaching/SP/l6.pdf
 void butterworth(unsigned int N, double Wn, std::vector<double>& out_a, std::vector<double>& out_b) {
     static const double fs = 2.0;
     const double w0 = 2.0 * fs * std::tan(CV_PI * Wn / fs);
@@ -258,8 +250,8 @@ void RieszTemporalFilter::computeCoefficients() {
 
 namespace {
 
-// Direct Form Type II (Oppenheim and Schafer 3rd Ed., pp. 388-390), assuming a[0] == 1. Each line
-// reads the previous value of the register it overwrites.
+// Oppenheim and Schafer, 3rd ed., pp. 388-390, assuming a[0] == 1. Each line reads the previous value of
+// the register it overwrites.
 void biquadDF2InPlace(const cv::Mat& phase, cv::Mat& reg0, cv::Mat& reg1, cv::Mat& result,
                       const std::vector<double>& a, const std::vector<double>& b) {
     cv::addWeighted(phase, b[0], reg0, 1.0, 0.0, result);
@@ -272,7 +264,7 @@ void biquadDF2InPlace(const cv::Mat& phase, cv::Mat& reg0, cv::Mat& reg1, cv::Ma
 
 void RieszTemporalFilter::IIRTemporalFilter(CompExpMat& result, const CompExpMat& phaseDiff,
                                             int lvl) {
-    // Accumulating the quaternionic phase difference is equivalent to phase unwrapping.
+    // Summing the phase differences unwraps the phase.
     itsPhase[lvl] += phaseDiff;
 
     biquadDF2InPlace(cos(itsPhase[lvl]), cos(itsRegister0[lvl]), cos(itsRegister1[lvl]), cos(result),

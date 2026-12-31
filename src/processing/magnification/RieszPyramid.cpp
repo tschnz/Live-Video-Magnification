@@ -8,7 +8,7 @@
 namespace livim {
 namespace {
 
-// Blurred amplitude below this counts as flat and its phase fades to 0. In luminance [0,1].
+// Below this blurred amplitude, in luminance [0,1], an area counts as flat and its phase fades to 0.
 constexpr float kAmplitudeKnee = 1e-3f;
 
 cv::Mat filterReflect(const cv::Mat& src, const cv::Mat& kernel) {
@@ -41,12 +41,11 @@ cv::Mat injectZerosEven(const cv::Mat& img) {
     return out;
 }
 
-void RieszPyramidLevel::build(const cv::Mat& octave) {
-    // Riesz band filter; also defined elsewhere as [-0.5, 0, 0.5] or
-    // [[-0.12,0,0.12],[-0.34,0,0.34],[-0.12,0,0.12]].
+void RieszPyramidLevel::build(const cv::Mat& band) {
+    // Other sources use [-0.5, 0, 0.5] or [[-0.12,0,0.12],[-0.34,0,0.34],[-0.12,0,0.12]].
     static const cv::Mat realK = (cv::Mat_<float>(1, 5) << -0.2f, -0.48f, 0.f, 0.48f, 0.2f);
     static const cv::Mat imagK = realK.t();
-    itsLowpass = octave;
+    itsLowpass = band;
     real(itsRiesz) = filterReflect(itsLowpass, realK);
     imag(itsRiesz) = filterReflect(itsLowpass, imagK);
 }
@@ -75,8 +74,8 @@ void RieszPyramidLevel::computePhaseDifferenceAndAmplitude(const RieszPyramidLev
                 const float qY = ry[x] * priorLp[x] - priorRy[x] * lp[x];
                 const float qXYsquared = qX * qX + qY * qY;
                 const float qXY = std::sqrt(qXYsquared);
-                // qXY scales with the motion, so an epsilon here would suppress small motion. acos
-                // would too: in float it cannot resolve angles below 3.5e-4 rad.
+                // qXY scales with the motion, so an epsilon would suppress small motion. acos() would too: in
+                // float it cannot resolve angles below 3.5e-4 rad.
                 const float phasePerXY = qXY > 0.f ? std::atan2(qXY, qReal) / qXY : 0.f;
                 phaseX[x] = qX * phasePerXY;
                 phaseY[x] = qY * phasePerXY;
@@ -160,7 +159,6 @@ void RieszPyramid::buildPyramid(const cv::Mat& frame) {
     if (numLevels < 1) return;
     cv::Mat octave = frame;
     for (int i = 0; i < numLevels - 1; ++i) {
-        // The highpass band undergoes the Riesz transform, the lowpass band feeds the next level.
         pyrLevels[i].build(filterReflect(octave, highPassFilter));
         octave = subsample(filterReflect(octave, 2.0 * lowPassFilter));
     }
@@ -191,8 +189,7 @@ cv::Mat RieszPyramid::collapsePyramid() const {
     cv::Mat result = pyrLevels.back().itsLowpass;
     for (int i = numLevels - 2; i >= 0; --i) {
         const cv::Mat& octave = pyrLevels[i].itsLowpass;
-        // Upsample without interpolation (zeros in 3 of every 4 pixels), then lowpass with
-        // 2.0*lpFilter to make up for the energy lost during upsampling.
+        // The factor 2 makes up for the energy lost by zeroing 3 of every 4 pixels.
         cv::Mat up;
         cv::resize(result, up, octave.size(), 0, 0, cv::INTER_NEAREST);
         cv::Mat sum;

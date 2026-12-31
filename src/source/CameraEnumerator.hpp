@@ -5,17 +5,16 @@
 
 namespace livim {
 
-// `index` is the ordinal to pass to cv::VideoCapture; it matches the enumeration order OpenCV uses.
+// `index` is the one cv::VideoCapture opens.
 struct CameraDevice {
     int index = 0;
     std::string name;
 };
 
-// One implementation per OS, selected by CMake: Media Foundation, V4L2, AVFoundation.
+// Implemented once per OS, selected by CMake.
 std::vector<CameraDevice> enumerateCameras();
 
-// The cv::VideoCapture backend ids to try, in order, when opening an enumerated device.
-// Plain ints (not cv::VideoCaptureAPIs) so this header stays free of <opencv2/...>.
+// cv::VideoCaptureAPIs in the order to try them. Plain ints keep this header free of OpenCV.
 std::vector<int> preferredCaptureApis();
 
 } // namespace livim

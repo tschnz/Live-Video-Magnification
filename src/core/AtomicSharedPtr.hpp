@@ -8,8 +8,7 @@
 
 namespace livim {
 
-// Portable stand-in for C++20 std::atomic<std::shared_ptr<T>> (P0718): libc++ does not
-// implement it (LLVM issue #99980), so one mutex-guarded path is used on every stdlib.
+// Stand-in for std::atomic<std::shared_ptr<T>>, which libc++ lacks (LLVM issue #99980).
 template <class T>
 class AtomicSharedPtr {
 public:
@@ -20,15 +19,14 @@ public:
     AtomicSharedPtr(const AtomicSharedPtr&)            = delete;
     AtomicSharedPtr& operator=(const AtomicSharedPtr&) = delete;
 
-    // memory_order args are accepted for API parity and ignored: the mutex is a stronger
-    // barrier than the acquire/release callers request.
+    // The memory_order arguments only mirror the std::atomic API. The mutex is a stronger barrier.
     [[nodiscard]] std::shared_ptr<T> load(std::memory_order = std::memory_order_seq_cst) const {
         std::lock_guard<std::mutex> lk(m_);
         return p_;
     }
 
     void store(std::shared_ptr<T> p, std::memory_order = std::memory_order_seq_cst) {
-        std::shared_ptr<T> old; // keeps the previous owner alive so its deleter runs outside the lock
+        std::shared_ptr<T> old; // its deleter must run outside the lock
         {
             std::lock_guard<std::mutex> lk(m_);
             old.swap(p_);

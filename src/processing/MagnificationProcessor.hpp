@@ -7,9 +7,7 @@
 
 namespace livim {
 
-// CPU Eulerian video magnification stage wrapping magnification/MagnifyCore.hpp. Owns the per-mode
-// temporal state and self-resets on structural changes (mode/levels/size/channels/preprocess
-// geometry). Identity when mode == None.
+// CPU magnification. Resets its temporal state when the frame geometry, mode or levels change.
 class MagnificationProcessor : public IProcessor {
 public:
     MemSpace inputSpace() const override { return MemSpace::Cpu; }

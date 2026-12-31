@@ -31,8 +31,8 @@ void testRoundTrip(livim::MagnificationMode mode, const char* label) {
     checkEq(back.levels, ui.levels, std::string(label) + " levels");
     checkEq(back.chroma, ui.chroma, std::string(label) + " chroma");
     checkClose(back.wavelength, ui.wavelength, std::string(label) + " wavelength");
-    checkClose(back.low, ui.low, std::string(label) + " low");
-    checkClose(back.high, ui.high, std::string(label) + " high");
+    checkClose(back.lowHz, ui.lowHz, std::string(label) + " low");
+    checkClose(back.highHz, ui.highHz, std::string(label) + " high");
     checkClose(back.captureFps, ui.captureFps, std::string(label) + " captureFps");
 }
 
@@ -73,8 +73,8 @@ int main() {
         MagUiValues m = defaultsFor(MagnificationMode::Laplace);
         m.captureFps = 30.0;
         m.wavelength = 50.0;
-        m.low = 1.0;
-        m.high = 2.5;
+        m.lowHz = 1.0;
+        m.highHz = 2.5;
         m.chroma = 30;
         const MagnificationParams p = toParams(m);
         checkClose(p.coWavelength, 500.0, "laplace coWavelength (=%*10)");
@@ -85,8 +85,8 @@ int main() {
     {
         MagUiValues r = defaultsFor(MagnificationMode::Phase);
         r.wavelength = 50.0;
-        r.low = 1.0;
-        r.high = 5.0;
+        r.lowHz = 1.0;
+        r.highHz = 5.0;
         const MagnificationParams p = toParams(r);
         checkClose(p.coWavelength, 50.0, "phase coWavelength (=100-ui)");
         checkClose(p.coLow, 1.0, "phase coLow (Hz)");
@@ -95,8 +95,8 @@ int main() {
     {
         MagUiValues c = defaultsFor(MagnificationMode::Color);
         const MagnificationParams p = toParams(c);
-        checkClose(p.coLow, c.low, "color coLow (Hz verbatim)");
-        checkClose(p.coHigh, c.high, "color coHigh (Hz verbatim)");
+        checkClose(p.coLow, c.lowHz, "color coLow (Hz verbatim)");
+        checkClose(p.coHigh, c.highHz, "color coHigh (Hz verbatim)");
     }
 
     {

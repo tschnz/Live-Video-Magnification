@@ -38,7 +38,7 @@ bool waitFor(const std::function<bool()>& condition, int timeoutMs = 5000) {
     return false;
 }
 
-// Two still scenes, so a filter that runs on across a jump adds a visible difference.
+// Two still scenes: a filter that runs on across a jump adds a visible difference.
 bool writeClip(const fs::path& path) {
     cv::VideoWriter w(path.string(), cv::VideoWriter::fourcc('M', 'J', 'P', 'G'), kFps,
                       cv::Size(128, 96), true);
@@ -56,7 +56,7 @@ std::int64_t ptsOf(int frame) {
     return static_cast<std::int64_t>(frame * 1'000'000.0 / kFps);
 }
 
-// Lets several runs work side by side.
+// Allows parallel runs.
 std::string uniqueName(const std::string& base) {
     return base + "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
 }

@@ -14,7 +14,7 @@ namespace livim {
 
 std::vector<std::unique_ptr<IProcessor>> buildProcessors(PipelineMode mode) {
     std::vector<std::unique_ptr<IProcessor>> procs;
-    procs.push_back(std::make_unique<PreprocessProcessor>()); // also the "original" tap
+    procs.push_back(std::make_unique<PreprocessProcessor>());
     procs.push_back(std::make_unique<GrayscaleProcessor>());
     if (mode == PipelineMode::Gpu) procs.push_back(std::make_unique<WgpuMagnificationProcessor>());
     else procs.push_back(std::make_unique<MagnificationProcessor>());
@@ -48,7 +48,7 @@ FrameRef runChainOnce(const std::vector<std::unique_ptr<IProcessor>>& chain, con
     original = nullptr;
     for (std::size_t i = 0; i < chain.size(); ++i) {
         cur = chain[i]->process(cur, cfg);
-        if (i == 0) original = cur; // pre-magnification tap
+        if (i == 0) original = cur;
     }
     if (!original) original = in;
     return cur;

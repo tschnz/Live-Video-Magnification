@@ -110,7 +110,7 @@ void buildRieszPyramid(WgpuRecorder& rec, WgpuRieszState& st, std::vector<WgpuMa
         wgpu_ops::rieszBandSplit(rec, st.octave[i], slabs[i], st.octave[i + 1], st.sizes[i]);
         wgpu_ops::rieszTransform(rec, slabs[i], st.sizes[i]);
     }
-    // The last level is the lowpass residual; its Riesz planes are never read.
+    // The residual level has no Riesz planes.
     const std::uint64_t planeBytes =
         static_cast<std::uint64_t>(st.sizes[last].area()) * sizeof(float);
     rec.copy(st.octave[last], slabs[last], planeBytes);
@@ -219,7 +219,7 @@ bool magnifyRieszWgpu(WgpuContext& ctx, const WgpuMat& in8u, const Magnification
                               st.hiB.data(), st.hiA.data());
     }
 
-    // The pyramid just built is the next frame's prior. The stale one receives the amplified lowpass.
+    // The new pyramid becomes the next frame's prior. The old one receives the amplified lowpass.
     std::swap(st.cur, st.old);
     const float threshold = static_cast<float>(p.coWavelength * (CV_PI / 100.0));
     for (int i = levels - 2; i >= 0; --i) {

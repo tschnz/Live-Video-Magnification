@@ -7,7 +7,7 @@
 
 namespace livim {
 
-// Horizontal pill of mutually-exclusive segments (e.g. the 1/1 - 1/8 resolution divisors).
+// Row of mutually exclusive buttons.
 class SegmentedControl : public QWidget {
     Q_OBJECT
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
@@ -34,7 +34,7 @@ protected:
     bool event(QEvent* e) override;
 
 private:
-    int  segmentAt(const QPoint& pt) const; // -1 if outside the segments
+    int  segmentAt(const QPoint& pt) const; // -1 = outside
     QRectF segmentRect(int index) const;
 
     QStringList segments_;

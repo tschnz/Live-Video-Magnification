@@ -6,16 +6,15 @@ namespace livim {
 
 void RecordingBuffer::append(const cv::Mat& bgr) {
     if (closed_.load(std::memory_order_acquire) || bgr.empty()) return;
-    cv::Mat copy = bgr.clone(); // own the pixels so the pooled source frame recycles immediately
+    cv::Mat copy = bgr.clone(); // the source reuses its buffer
     const std::size_t sz = static_cast<std::size_t>(copy.total() * copy.elemSize());
     std::lock_guard<std::mutex> lg(m_);
-    if (closed_.load(std::memory_order_acquire)) return; // re-check under the lock (stop handoff race)
+    if (closed_.load(std::memory_order_acquire)) return; // closed while waiting for the lock
     const std::size_t newBytes = bytes_.load(std::memory_order_relaxed) + sz;
     frames_.push_back(std::move(copy));
-    bytes_.store(newBytes, std::memory_order_relaxed); // only append() writes bytes_, under the lock
+    bytes_.store(newBytes, std::memory_order_relaxed); // only written here, under the lock
     count_.store(frames_.size(), std::memory_order_release);
 
-    // Self-close at the cap so the GUI can stop recording cleanly instead of OOM-ing.
     if (maxBytes_ > 0 && newBytes >= maxBytes_) {
         closed_.store(true, std::memory_order_release);
         limitHit_.store(true, std::memory_order_release);

@@ -16,12 +16,10 @@
 namespace livim::icons {
 namespace {
 
-// Design grid every draw callback works in; the painter scales it into the requested pixel box.
+// Coordinate space of all icons.
 constexpr qreal kGrid = 24.0;
-// Stroke weight on the 24-grid.
 constexpr qreal kStroke = 2.0;
 
-// Primary screen's DPR; falls back to 1.0 when there is no QGuiApplication/screen yet.
 qreal appDpr() {
     if (const QGuiApplication* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
         if (const QScreen* screen = app->primaryScreen())
@@ -30,8 +28,7 @@ qreal appDpr() {
     return 1.0;
 }
 
-// Render a 24-grid drawing into a transparent pixmap of `px` logical points at the given DPR.
-// The pen is preset to `color`; filled icons override brush/pen inside their callback.
+// The pen is preset to `color`.
 QPixmap renderPixmap(int px, qreal dpr, const QColor& color,
                      const std::function<void(QPainter&)>& draw24) {
     const qreal logical = static_cast<qreal>(px);
@@ -45,7 +42,6 @@ QPixmap renderPixmap(int px, qreal dpr, const QColor& color,
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
 
-    // Map the 24-grid into the logical box.
     const qreal scale = logical / kGrid;
     p.scale(scale, scale);
 
@@ -123,7 +119,7 @@ QIcon play(const QColor& color, int px) {
         tri.lineTo(19.0, 12.0);
         tri.lineTo(8.0, 19.0);
         tri.closeSubpath();
-        // Round the sharp tips.
+        // Rounds the sharp tips.
         QPainterPathStroker stroker;
         stroker.setWidth(kStroke);
         stroker.setJoinStyle(Qt::RoundJoin);
@@ -177,7 +173,7 @@ QIcon roi(const QColor& color, int px) {
 QIcon reset(const QColor& color, int px) {
     return makeIcon(px, color, [](QPainter& p) {
         QRectF box(5.0, 5.0, 14.0, 14.0);
-        // Sweep most of the circle, leaving a gap at the top-left for the arrowhead.
+        // Leaves a gap at the top left for the arrowhead.
         p.drawArc(box, 110 * 16, 310 * 16);
         QPolygonF head;
         head << QPointF(4.0, 8.5) << QPointF(7.0, 5.0) << QPointF(10.5, 7.5);
@@ -187,7 +183,7 @@ QIcon reset(const QColor& color, int px) {
 
 QIcon fullscreen(const QColor& color, int px) {
     return makeIcon(px, color, [](QPainter& p) {
-        const qreal a = 4.0, b = 20.0, t = 8.0; // outer corners and tick length
+        const qreal a = 4.0, b = 20.0, t = 8.0;
         p.drawPolyline(QPolygonF() << QPointF(t, a) << QPointF(a, a) << QPointF(a, t));
         p.drawPolyline(QPolygonF() << QPointF(b - (t - a), a) << QPointF(b, a) << QPointF(b, t));
         p.drawPolyline(QPolygonF() << QPointF(b, b - (t - a)) << QPointF(b, b)
@@ -223,7 +219,7 @@ QIcon sliders(const QColor& color, int px) {
     return makeIcon(px, color, [color](QPainter& p) {
         p.drawLine(QPointF(4.0, 8.0), QPointF(20.0, 8.0));
         p.drawLine(QPointF(4.0, 16.0), QPointF(20.0, 16.0));
-        // Filled so the knobs read at small sizes.
+        // Filled, so the knobs stay visible at small sizes.
         p.setPen(Qt::NoPen);
         p.setBrush(color);
         p.drawEllipse(QPointF(9.0, 8.0), 2.6, 2.6);

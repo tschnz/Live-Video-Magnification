@@ -17,7 +17,7 @@
 namespace livim {
 namespace {
 
-// Fullscreen quad, clip-space position + texcoord; v is flipped so cv::Mat row 0 maps to screen top.
+// v is flipped, so row 0 of a cv::Mat is at the top.
 constexpr float kQuad[] = {
     // x     y     u    v
     -1.f, -1.f, 0.f, 1.f,
@@ -36,13 +36,12 @@ void main() {
 }
 )";
 
-// Colour textures hold BGR bytes uploaded as RGB, so the shader outputs .bgr to swizzle back;
-// gray is a single-channel GL_R8 texture replicated across RGB. Requires GLSL 330 core.
+// BGR bytes are uploaded as RGB and swizzled back here. Gray uses a single-channel texture.
 constexpr char kFragmentShader[] = R"(#version 330 core
 in vec2 vTex;
 out vec4 FragColor;
 uniform sampler2D uTex;
-uniform int uGrayscale; // 1 = single-channel texture, 0 = BGR-in-RGB texture
+uniform int uGrayscale;
 void main() {
     if (uGrayscale == 1) {
         float g = texture(uTex, vTex).r;
@@ -57,13 +56,12 @@ void main() {
 
 DisplayWidget::DisplayWidget(QWidget* parent) : QOpenGLWidget(parent) {
     presentTimer_ = new QTimer(this);
-    presentTimer_->setInterval(8); // ~120 Hz poll; vsync caps actual present rate
+    presentTimer_->setInterval(8); // limited further by vsync
     connect(presentTimer_, &QTimer::timeout, this, [this] {
         const DisplayFrameRef latest = mailbox_ ? mailbox_->latest() : nullptr;
         if (latest && latest != shown_) update();
     });
 
-    // Mouse-transparent so ROI drags pass through to the widget.
     for (QLabel*& lbl : paneLabel_) {
         lbl = new QLabel(this);
         lbl->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -74,8 +72,7 @@ DisplayWidget::DisplayWidget(QWidget* parent) : QOpenGLWidget(parent) {
 }
 
 DisplayWidget::~DisplayWidget() {
-    // GL deletes need a current context; context() is null if initializeGL never ran or after
-    // context loss -- skip the deletes then (the driver already reclaimed the resources).
+    // Without a context, the driver has already freed the resources.
     if (context()) {
         makeCurrent();
         for (Tex* t : {&texProc_, &texOrig_}) {
@@ -132,7 +129,7 @@ void DisplayWidget::initializeGL() {
 }
 
 void DisplayWidget::resizeGL(int /*w*/, int /*h*/) {
-    // Letterbox viewports are computed per-frame in paintGL from the current frame's aspect.
+    // The viewports depend on the frame and are set in paintGL().
 }
 
 MemSpace DisplayWidget::preferredInputSpace() const {
@@ -154,7 +151,6 @@ void DisplayWidget::uploadFrame(const Frame& f, Tex& tex) {
 
     glBindTexture(GL_TEXTURE_2D, tex.id);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    // Handle a non-contiguous cv::Mat (row padding) via row length in pixels.
     glPixelStorei(GL_UNPACK_ROW_LENGTH, static_cast<GLint>(src->step / src->elemSize()));
 
     if (f.width != tex.w || f.height != tex.h || channels != tex.channels) {
@@ -211,14 +207,14 @@ int DisplayWidget::layoutPanes(Pane panes[2]) const {
         return 1;
     case ViewMode::SideBySide: {
         const double half = W * 0.5;
-        panes[0] = {QRectF(0, 0, half, H), true};          // original = left
-        panes[1] = {QRectF(half, 0, W - half, H), false};  // processed = right
+        panes[0] = {QRectF(0, 0, half, H), true};
+        panes[1] = {QRectF(half, 0, W - half, H), false};
         return 2;
     }
     case ViewMode::Stacked: {
         const double half = H * 0.5;
-        panes[0] = {QRectF(0, 0, W, half), true};          // original = top
-        panes[1] = {QRectF(0, half, W, H - half), false};  // processed = bottom
+        panes[0] = {QRectF(0, 0, W, half), true};
+        panes[1] = {QRectF(0, half, W, H - half), false};
         return 2;
     }
     }
@@ -256,27 +252,27 @@ void DisplayWidget::paintGL() {
     Pane panes[2];
     const int n = layoutPanes(panes);
     for (int i = 0; i < n; ++i) {
-        const Tex& t = panes[i].original ? texOrig_ : texProc_;
+        const Tex& t = panes[i].showsOriginal ? texOrig_ : texProc_;
         if (t.w <= 0) continue;
         const QRectF& r = panes[i].region;
         const int vx = static_cast<int>(std::lround(r.x() * dpr));
         const int vw = static_cast<int>(std::lround(r.width() * dpr));
         const int vh = static_cast<int>(std::lround(r.height() * dpr));
-        const int vy = static_cast<int>(std::lround(fbH - (r.y() + r.height()) * dpr)); // GL y up
+        const int vy = static_cast<int>(std::lround(fbH - (r.y() + r.height()) * dpr)); // GL's y axis points up
         drawTexture(t, vx, vy, vw, vh);
     }
 
-    // Reposition the labels only on a layout change; doing it per frame churns the widgets.
+    // Moving the labels on every frame would be slow.
     const int texW = texProc_.w > 0 ? texProc_.w : texOrig_.w;
     const int texH = texProc_.h > 0 ? texProc_.h : texOrig_.h;
-    if (width() != lblSigW_ || height() != lblSigH_ || texW != lblSigTexW_ ||
-        texH != lblSigTexH_ || static_cast<int>(viewMode_) != lblSigMode_) {
+    if (width() != labelLayoutW_ || height() != labelLayoutH_ || texW != labelLayoutTexW_ ||
+        texH != labelLayoutTexH_ || static_cast<int>(viewMode_) != labelLayoutMode_) {
         updateLabels();
-        lblSigW_ = width();
-        lblSigH_ = height();
-        lblSigTexW_ = texW;
-        lblSigTexH_ = texH;
-        lblSigMode_ = static_cast<int>(viewMode_);
+        labelLayoutW_ = width();
+        labelLayoutH_ = height();
+        labelLayoutTexW_ = texW;
+        labelLayoutTexH_ = texH;
+        labelLayoutMode_ = static_cast<int>(viewMode_);
     }
 }
 
@@ -286,12 +282,12 @@ void DisplayWidget::updateLabels() {
     for (int i = 0; i < 2; ++i) {
         QLabel* lbl = paneLabel_[i];
         if (!lbl) continue;
-        const bool shown = (i < n) && ((panes[i].original ? texOrig_.w : texProc_.w) > 0);
+        const bool shown = (i < n) && ((panes[i].showsOriginal ? texOrig_.w : texProc_.w) > 0);
         if (!shown) {
             lbl->hide();
             continue;
         }
-        const QString text = panes[i].original ? QStringLiteral("Original")
+        const QString text = panes[i].showsOriginal ? QStringLiteral("Original")
                                                : QStringLiteral("Processed");
         if (lbl->text() != text) lbl->setText(text);
         lbl->adjustSize();
@@ -305,13 +301,13 @@ void DisplayWidget::updateLabels() {
 void DisplayWidget::setViewMode(ViewMode mode) {
     if (viewMode_ == mode) return;
     viewMode_ = mode;
-    // Force a re-upload on the next paint so switching works while paused.
+    // A paused view needs a new upload to switch.
     shown_.reset();
     update();
 }
 
 QRectF DisplayWidget::letterboxRect(const QRectF& region) const {
-    // All panes share geometry; use whichever texture is loaded for the aspect.
+    // Both textures have the same geometry.
     const int tw = texProc_.w > 0 ? texProc_.w : texOrig_.w;
     const int th = texProc_.h > 0 ? texProc_.h : texOrig_.h;
     if (tw <= 0 || th <= 0 || region.width() <= 0.0 || region.height() <= 0.0) return region;
@@ -343,7 +339,7 @@ void DisplayWidget::mousePressEvent(QMouseEvent* e) {
         QOpenGLWidget::mousePressEvent(e);
         return;
     }
-    // Lock the drag to the pane it started in.
+    // A drag stays in the pane where it started.
     roiDrawRect_ = paneImageRect(e->position());
     const QRectF c = roiDrawRect_;
     const QPointF p = e->position();
@@ -372,7 +368,7 @@ void DisplayWidget::mouseReleaseEvent(QMouseEvent* e) {
         return;
     }
     const QRect band = rubberBand_->geometry();
-    rubberBand_->hide(); // but stay armed; the Select ROI toggle owns drawing state
+    rubberBand_->hide(); // drawing stays armed until the Select ROI toggle is off
     const QRectF c = roiDrawRect_;
     if (c.width() < 1.0 || c.height() < 1.0) return;
     if (band.width() < 6 || band.height() < 6) return; // ignore stray clicks

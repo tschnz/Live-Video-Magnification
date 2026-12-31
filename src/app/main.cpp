@@ -41,7 +41,6 @@ bool hasArg(int argc, char** argv, const char* flag) {
     return false;
 }
 
-// Developer flags (--ui-screenshot, --shot-*): render a window or widget to a BMP and quit.
 int runScreenshot(QApplication& app, int argc, char** argv, const char* flag,
                   const char* defaultName, int settleMs, const std::function<QWidget*()>& build) {
     const QString out = argValue(argc, argv, flag);
@@ -78,7 +77,7 @@ QWidget* makeShotHost(int l, int t, int r, int b, Layout*& lay) {
 int main(int argc, char** argv) {
     if (livim::wantsHeadlessExport(argc, argv)) return livim::runHeadlessExport(argc, argv);
 
-    // GL 3.3 core matches the DisplayWidget's #version 330 core shaders; swap interval 1 = vsync.
+    // Must match the `#version 330 core` shaders in DisplayWidget.
     QSurfaceFormat fmt;
     fmt.setRenderableType(QSurfaceFormat::OpenGL);
     fmt.setProfile(QSurfaceFormat::CoreProfile);
@@ -86,8 +85,7 @@ int main(int argc, char** argv) {
     fmt.setSwapInterval(1);
     QSurfaceFormat::setDefaultFormat(fmt);
 
-    // Prefer the desktop's native file picker (xdg-desktop-portal) when a session bus is present.
-    // Only Linux desktops set DBUS_SESSION_BUS_ADDRESS, so this is a no-op elsewhere.
+    // Use the desktop's native file picker. Only Linux desktops set DBUS_SESSION_BUS_ADDRESS.
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORMTHEME")
         && !qEnvironmentVariableIsEmpty("DBUS_SESSION_BUS_ADDRESS")) {
         qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
@@ -95,9 +93,8 @@ int main(int argc, char** argv) {
 
     QApplication app(argc, argv);
 
-    // Disable freedesktop icon-theme lookups: the desktop's theme icons render inconsistently
-    // against our QSS palette, and a theme icon Qt cannot decode yields a null pixmap behind a
-    // non-null QIcon, which crashes Qt's own file dialog. All app icons are drawn in ui/Icons.cpp.
+    // A theme icon that Qt cannot decode gives a null pixmap behind a non-null QIcon, which crashes Qt's
+    // file dialog. The app draws its own icons in ui/Icons.cpp.
     QIcon::setThemeSearchPaths({});
     QIcon::setFallbackSearchPaths({});
     QIcon::setThemeName(QString());
@@ -217,7 +214,6 @@ int main(int argc, char** argv) {
         });
     }
 
-    // Follow the OS light/dark appearance, live, until the user pins a theme via the toolbar toggle.
     livim::theme::apply(app, livim::theme::systemScheme());
     QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &app,
                      [&app](Qt::ColorScheme) {
@@ -227,7 +223,7 @@ int main(int argc, char** argv) {
 
     livim::MainWindow window;
     window.resize(1280, 760);
-    // Re-apply once with widgets present so QSS-driven size hints settle before the first show.
+    // QSS size hints only settle once the widgets exist.
     livim::theme::apply(app, livim::theme::appliedScheme());
     window.show();
 

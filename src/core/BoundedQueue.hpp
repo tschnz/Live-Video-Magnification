@@ -9,9 +9,7 @@
 
 namespace livim {
 
-// Overflow behaviour when full:
-//   Block : producer waits for space (lossless backpressure).
-//   Drop  : evict the oldest to make room (latest-wins).
+// When full, Block makes the producer wait and Drop evicts the oldest item.
 enum class OverflowPolicy { Block, Drop };
 
 template <class T>
@@ -20,7 +18,7 @@ public:
     explicit BoundedQueue(std::size_t capacity, OverflowPolicy policy = OverflowPolicy::Block)
         : cap_(capacity), policy_(policy) {}
 
-    // Returns false if the queue was stopped instead of accepting the item.
+    // False if the queue was stopped.
     [[nodiscard]] bool push(T item) {
         std::unique_lock<std::mutex> lk(m_);
         if (policy_ == OverflowPolicy::Block) {
@@ -39,7 +37,7 @@ public:
         return true;
     }
 
-    // Blocks until an item is available; returns false only when stopped and empty.
+    // Blocks until an item is available. False once the queue is stopped and empty.
     [[nodiscard]] bool pop(T& out) {
         std::unique_lock<std::mutex> lk(m_);
         notEmpty_.wait(lk, [&] { return !q_.empty() || stopped_; });

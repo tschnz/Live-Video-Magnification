@@ -6,8 +6,7 @@
 #include "processing/wgpu/WgpuContext.hpp"
 #include "processing/wgpu/WgpuMat.hpp"
 
-// GPU versions of MagnifyCore.hpp: same steps, state and return values, with state in GPU buffers.
-// in8u is U8 with 1 or 3 channels; out8u is always a new buffer.
+// Same steps, state and return values as MagnifyCore.hpp. out8u is always a new buffer.
 namespace livim::wgpu_magcore {
 
 struct WgpuMotionState {
@@ -28,7 +27,7 @@ struct WgpuRieszState {
     bool seeded = false;
     std::vector<cv::Size> sizes;
 
-    // Plane layouts are listed in WgpuOps.hpp.
+    // See WgpuOps.hpp for the plane layouts.
     std::vector<WgpuMat> cur, old, pd, iir, loState, hiState;
     std::vector<WgpuMat> octave;
     std::vector<WgpuMat> tmp, tmpScratch;
@@ -50,7 +49,7 @@ struct WgpuColorState {
     int levels = 0, ch = 0;
     cv::Size frameSize, smallSize;
     double framerate = 0.0;
-    // The window is a plen x cap ring: rows are pixels, columns are frames, head is the oldest.
+    // Ring buffer of plen x cap: rows are pixels, columns are frames, head is the oldest.
     int cap = 0, count = 0, head = 0, plen = 0;
 
     WgpuMat input;

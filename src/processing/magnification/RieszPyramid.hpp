@@ -7,35 +7,31 @@
 
 #include "processing/magnification/ComplexMat.hpp"
 
-// Riesz pyramid for phase-based motion magnification (reference implementation,
-// src/main/magnification/RieszPyramid.cpp). Single-channel CV_32FC1.
+// After the reference src/main/magnification/RieszPyramid.cpp. All images are CV_32FC1.
 namespace livim {
 
-// Keeps every even row and column. Not cv::resize: INTER_NEAREST picks the odd samples.
+// Keeps the even rows and columns. cv::resize with INTER_NEAREST picks the odd ones.
 cv::Mat subsample(const cv::Mat& img);
-// Keeps the even rows and columns in place and zeroes the other 3/4.
+// Zeroes everything but the even rows and columns.
 cv::Mat injectZerosEven(const cv::Mat& img);
 
 class RieszPyramidLevel {
 public:
-    // Pyramid building.
     cv::Mat itsLowpass;
     ComplexMat itsRiesz;
     cv::Mat itsAmplitude;
     cv::Mat itsAmplitudeBlurred;
-    // Magnification.
     CompExpMat itsPhaseDiff;
     CompExpMat itsHighpassIIR;
     CompExpMat itsLowpassIIR;
 
-    // `octave` is a Laplace pyramid level; this applies the x and y kernels.
-    void build(const cv::Mat& octave);
+    // `band` is a highpass band, or the lowpass residual for the last level.
+    void build(const cv::Mat& band);
 
-    // Movements separated by edges: cos (itsPhaseDiff.first) are vertical edges, sin
-    // (itsPhaseDiff.second) are horizontal ones.
+    // cos(itsPhaseDiff) holds motion across vertical edges, sin(itsPhaseDiff) across horizontal ones.
     void computePhaseDifferenceAndAmplitude(const RieszPyramidLevel& prior);
 
-    // Multiplies this level's phase difference by alpha, up to a ceiling threshold.
+    // The amplified phase is limited to `threshold`.
     void amplify(double alpha, double threshold);
 
 private:
@@ -57,17 +53,15 @@ public:
     cv::Mat collapsePyramid() const;
     void computePhaseDifferenceAndAmplitude(const RieszPyramid& prior);
 
-    // Amplify motion by alpha up to threshold using filtered phase data.
     void amplify(double alpha, double threshold);
 
-    // Copies the lowpass and Riesz planes, all the next frame reads from its prior. Call before
-    // amplify(), which overwrites itsLowpass.
+    // Copies the planes the next frame needs from its prior. Call before amplify(), which overwrites
+    // itsLowpass.
     void copyPriorStateFrom(const RieszPyramid& src);
 
     std::vector<std::pair<int, int>> getSizes() const; // (height, width) per level
 
 private:
-    // 9x9 filters for pyramid construction, applied before phase unwrapping.
     cv::Mat lowPassFilter;
     cv::Mat highPassFilter;
 };

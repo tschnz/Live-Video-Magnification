@@ -8,11 +8,10 @@
 
 namespace livim {
 
-// U8 packs four pixels into each u32 word.
+// U8 packs four values into each u32.
 enum class WgpuDepth { F32, U8 };
 
-// Tightly packed, row-major, channel-interleaved storage buffer: the byte layout of a continuous
-// cv::Mat. Copies share the buffer, as cv::Mat headers do.
+// Same byte layout as a continuous cv::Mat. Copies share the buffer.
 struct WgpuMat {
     int rows = 0;
     int cols = 0;

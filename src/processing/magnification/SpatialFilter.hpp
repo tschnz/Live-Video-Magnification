@@ -5,27 +5,20 @@
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
 
-// Spatial-pyramid helpers for Eulerian video magnification (reference implementation,
-// src/main/magnification/SpatialFilter.cpp). CV_32F images.
+// After the reference src/main/magnification/SpatialFilter.cpp. All images are CV_32F.
 namespace livim {
 
-// Maximum number of pyramid levels a frame of the given size supports (halve while both
-// dimensions stay above 5).
+// Both dimensions of the smallest level stay above 5.
 int calculateMaxLevels(cv::Size size);
 
-// Gaussian pyramid: `levels` successively pyrDown'd images (index levels-1 is the smallest).
-// The original full-resolution image is NOT stored.
+// pyr[levels - 1] is the smallest. The full-resolution image is not stored.
 void buildGaussPyr(const cv::Mat& img, int levels, std::vector<cv::Mat>& pyr);
 
-// Reconstruct a full-resolution image from the smallest Gaussian level by pyrUp'ing `levels`
-// times, then resizing to `size` to absorb rounding drift.
 void collapseGaussPyr(const cv::Mat& smallest, int levels, cv::Size size, cv::Mat& dst);
 
-// Laplacian pyramid: `levels` detail bands (index 0 = finest) plus the coarsest residual appended
-// at index `levels`, so the vector holds levels+1 Mats.
+// pyr[0] is the finest band, pyr[levels] the lowpass residual.
 void buildLaplacePyr(const cv::Mat& img, int levels, std::vector<cv::Mat>& pyr);
 
-// Collapse a Laplacian pyramid (levels+1 Mats) back to a full-resolution image.
 void collapseLaplacePyr(const std::vector<cv::Mat>& pyr, int levels, cv::Mat& dst);
 
 } // namespace livim

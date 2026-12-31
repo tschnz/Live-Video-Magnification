@@ -14,10 +14,10 @@
 namespace livim {
 namespace {
 
-constexpr int   kPadX = 14;      // horizontal text padding, px
-constexpr int   kHeight = 28;    // track height, px
-constexpr qreal kBorder = 1.0;   // border width, px
-constexpr qreal kSelInset = 2.0; // selected fill inset from track edge, px
+constexpr int   kTextPaddingPx = 14;
+constexpr int   kHeightPx = 28;
+constexpr qreal kBorderPx = 1.0;
+constexpr qreal kSelectionInsetPx = 2.0;
 
 using theme::mix;
 
@@ -31,7 +31,7 @@ SegmentedControl::SegmentedControl(QWidget* parent) : QWidget(parent) {
 
 void SegmentedControl::addSegment(const QString& text) {
     segments_.append(text);
-    if (current_ < 0) current_ = 0; // first segment auto-selects silently
+    if (current_ < 0) current_ = 0; // emits nothing
     updateGeometry();
     update();
 }
@@ -50,9 +50,9 @@ QSize SegmentedControl::sizeHint() const {
     int segW = 1;
     for (const QString& s : segments_)
         segW = std::max(segW, fm.horizontalAdvance(s));
-    const int per = segW + 2 * kPadX;
+    const int per = segW + 2 * kTextPaddingPx;
     const int n = std::max(1, count());
-    return QSize(per * n, kHeight);
+    return QSize(per * n, kHeightPx);
 }
 
 QRectF SegmentedControl::segmentRect(int index) const {
@@ -60,7 +60,7 @@ QRectF SegmentedControl::segmentRect(int index) const {
     if (n <= 0 || index < 0 || index >= n) return {};
     const qreal w = static_cast<qreal>(width());
     const qreal cellW = w / static_cast<qreal>(n);
-    // Round boundaries to whole pixels so adjacent cells abut exactly.
+    // Whole pixels, so neighboring cells touch exactly.
     const qreal x0 = std::round(static_cast<qreal>(index) * cellW);
     const qreal x1 = std::round(static_cast<qreal>(index + 1) * cellW);
     return QRectF(x0, 0.0, x1 - x0, static_cast<qreal>(height()));
@@ -81,23 +81,25 @@ void SegmentedControl::paintEvent(QPaintEvent*) {
     const bool enabled = isEnabled();
     const qreal radius = static_cast<qreal>(metrics::radius);
 
-    const QRectF track = QRectF(rect()).adjusted(kBorder / 2.0, kBorder / 2.0, -kBorder / 2.0, -kBorder / 2.0);
+    const QRectF track = QRectF(rect()).adjusted(kBorderPx / 2.0, kBorderPx / 2.0,
+                                                -kBorderPx / 2.0, -kBorderPx / 2.0);
 
     QColor fieldFill = pal.color(QPalette::Base);
     if (!enabled) fieldFill = mix(fieldFill, pal.color(QPalette::Window), 0.5);
-    p.setPen(QPen(pal.color(QPalette::Mid), kBorder));
+    p.setPen(QPen(pal.color(QPalette::Mid), kBorderPx));
     p.setBrush(fieldFill);
     p.drawRoundedRect(track, radius, radius);
 
     if (count() == 0) return;
 
     if (current_ >= 0) {
-        QRectF sel = segmentRect(current_).adjusted(kSelInset, kSelInset, -kSelInset, -kSelInset);
+        QRectF sel = segmentRect(current_).adjusted(kSelectionInsetPx, kSelectionInsetPx,
+                                                        -kSelectionInsetPx, -kSelectionInsetPx);
         QColor accent = pal.color(QPalette::Highlight);
         if (!enabled) accent = mix(accent, pal.color(QPalette::Window), 0.45);
         p.setPen(Qt::NoPen);
         p.setBrush(accent);
-        const qreal selR = std::max(0.0, radius - kSelInset);
+        const qreal selR = std::max(0.0, radius - kSelectionInsetPx);
         p.drawRoundedRect(sel, selR, selR);
     }
 

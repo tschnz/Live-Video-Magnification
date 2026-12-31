@@ -9,25 +9,24 @@ namespace livim {
 
 enum class ColorScheme { Dark, Light };
 
-// The app's design tokens; every colour in the UI comes from here.
+// Every color in the UI comes from here.
 struct ThemePalette {
-    QColor bg;        // window / canvas chrome ground
-    QColor surface;   // toolbar / inspector panels
+    QColor bg;        // window
+    QColor surface;   // toolbar and panels
     QColor surface2;  // transport bar, sunken rows
     QColor raised;    // default buttons
-    QColor line;      // hairline borders / separators
+    QColor line;      // borders and separators
     QColor text;
-    QColor dim;       // secondary text / labels
-    QColor faint;     // tertiary text / disabled
-    QColor field;     // text-entry background
+    QColor dim;       // secondary text
+    QColor faint;     // tertiary and disabled text
+    QColor field;     // text input background
     QColor accent;
-    QColor accent2;   // gradient partner — gradients only, never flat chrome
-    QColor accentInk; // text/icon colour on top of an accent fill
+    QColor accent2;   // gradients only
+    QColor accentInk; // text and icons on accent
     QColor ok;
     QColor danger;
 };
 
-// Spacing scale (8pt grid) and corner radii, in px.
 namespace metrics {
 inline constexpr int space1 = 4;
 inline constexpr int space2 = 8;
@@ -52,16 +51,14 @@ inline QColor mix(const QColor& a, const QColor& b, qreal t) {
 
 ThemePalette palette(ColorScheme scheme);
 
-// Global QSS, layered on top of the Fusion base palette.
 QString styleSheet(const ThemePalette& p);
 
-// Sets the Fusion style, the QPalette and the QSS for the whole application.
 void apply(QApplication& app, ColorScheme scheme);
 
-// OS appearance via QStyleHints::colorScheme(); falls back to Dark when unknown.
+// Dark if the OS reports no preference.
 ColorScheme systemScheme();
 
-// The app follows the OS appearance until the user pins a scheme. Nothing is persisted.
+// The app follows the OS until overrideScheme() is called. Nothing is saved.
 ColorScheme appliedScheme();
 bool followingSystem();
 void overrideScheme(QApplication& app, ColorScheme scheme);

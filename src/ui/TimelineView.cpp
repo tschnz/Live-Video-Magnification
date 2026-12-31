@@ -11,9 +11,9 @@
 namespace livim {
 namespace {
 
-constexpr int kTimeTextW = 120; // reserved width for the "cur / total" label, px
+constexpr int kTimeLabelWidthPx = 120;
 constexpr int kMargin = 10;
-constexpr int kHitPx = 9;       // grab threshold for the in/out handles, px
+constexpr int kHandleGrabRadiusPx = 9;
 
 QString formatTime(double seconds) {
     if (seconds < 0.0 || !std::isfinite(seconds)) seconds = 0.0;
@@ -36,7 +36,7 @@ TimelineView::TimelineView(QWidget* parent) : QWidget(parent) {
 QSize TimelineView::sizeHint() const { return QSize(400, 34); }
 
 double TimelineView::trackLeft() const { return kMargin; }
-double TimelineView::trackRight() const { return width() - kTimeTextW - kMargin; }
+double TimelineView::trackRight() const { return width() - kTimeLabelWidthPx - kMargin; }
 
 int TimelineView::frameToX(std::int64_t f) const {
     const double denom = static_cast<double>(std::max<std::int64_t>(1, total_));
@@ -51,7 +51,6 @@ std::int64_t TimelineView::xToFrame(int x) const {
     return static_cast<std::int64_t>(std::llround(frac * static_cast<double>(total_)));
 }
 
-// Confine a playhead frame to [in_, out_ - 1]; out_ is exclusive.
 std::int64_t TimelineView::clampToRange(std::int64_t f) const {
     if (total_ <= 0) return 0;
     return std::clamp<std::int64_t>(f, in_, std::max<std::int64_t>(in_, out_ - 1));
@@ -91,7 +90,7 @@ void TimelineView::setInOut(std::int64_t in, std::int64_t out) {
 
 void TimelineView::resetToStart() {
     if (drag_ == Drag::Playhead) return;
-    playhead_ = in_; // "start" is the in-point, not frame 0
+    playhead_ = in_; // the in-point, not frame 0
     update();
 }
 
@@ -103,7 +102,7 @@ void TimelineView::paintEvent(QPaintEvent*) {
     const int cy = height() / 2;
     const bool active = total_ > 0;
 
-    // accent2 isn't a standard QPalette role, so it comes from the design tokens directly.
+    // accent2 has no QPalette role.
     const QPalette& pal = palette();
     const bool dark = pal.color(QPalette::Window).lightnessF() < 0.5;
     const QColor range = theme::palette(dark ? ColorScheme::Dark : ColorScheme::Light).accent2;
@@ -130,7 +129,7 @@ void TimelineView::paintEvent(QPaintEvent*) {
     QColor timeColor = pal.color(QPalette::WindowText);
     timeColor.setAlphaF(0.7f);
     p.setPen(timeColor);
-    p.drawText(QRect(static_cast<int>(right) + kMargin, 0, kTimeTextW - kMargin, height()),
+    p.drawText(QRect(static_cast<int>(right) + kMargin, 0, kTimeLabelWidthPx - kMargin, height()),
                Qt::AlignVCenter | Qt::AlignRight, timeText());
 }
 
@@ -141,9 +140,9 @@ void TimelineView::mousePressEvent(QMouseEvent* e) {
     }
     const int x = static_cast<int>(e->position().x());
     const int inX = frameToX(in_), outX = frameToX(out_);
-    if (std::abs(x - inX) <= kHitPx) {
+    if (std::abs(x - inX) <= kHandleGrabRadiusPx) {
         drag_ = Drag::In;
-    } else if (std::abs(x - outX) <= kHitPx) {
+    } else if (std::abs(x - outX) <= kHandleGrabRadiusPx) {
         drag_ = Drag::Out;
     } else {
         drag_ = Drag::Playhead;
@@ -183,7 +182,6 @@ void TimelineView::mouseReleaseEvent(QMouseEvent* e) {
     if (was == Drag::Playhead) {
         emit scrubFinished();
     } else if (was == Drag::In || was == Drag::Out) {
-        // The moved range may have left the playhead outside it.
         const std::int64_t clamped = clampToRange(playhead_);
         if (clamped != playhead_) {
             playhead_ = clamped;

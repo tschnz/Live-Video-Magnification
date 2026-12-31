@@ -4,8 +4,6 @@
 
 namespace livim {
 
-// Converts a BGR cv::Mat to single-channel Gray8. Identity when grayscale is disabled or the frame
-// is already single channel.
 class GrayscaleProcessor : public IProcessor {
 public:
     MemSpace inputSpace() const override { return MemSpace::Cpu; }

@@ -32,8 +32,8 @@ fn main(@builtin(global_invocation_id) gid : vec3u,
     let amp = sqrt(qr * qr + xy2);
 
     let xyS = sqrt(xy2);
-    // xyS scales with the motion, so an epsilon here would suppress small motion. acos would too:
-    // in f32 it cannot resolve angles below 3.5e-4 rad.
+    // xyS scales with the motion, so an epsilon would suppress small motion. acos would too: in f32 it
+    // cannot resolve angles below 3.5e-4 rad.
     var phasePerXy = 0.0;
     if (xyS > 0.0) { phasePerXy = atan2(xyS, qr) / xyS; }
     pd[i] = qx * phasePerXy;

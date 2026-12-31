@@ -577,8 +577,7 @@ void testPyrUpPlainAndResize(WgpuContext& ctx, cv::RNG& rng) {
     }
 }
 
-// WebGPU allows 65535 workgroups per dimension, which is 16.8M elements in one row of groups. A 4K
-// colour frame has 24.9M.
+// A 4K color frame has 24.9M values. One row of WebGPU's 65535 workgroups covers only 16.8M.
 void testLargeDispatch(WgpuContext& ctx) {
     cv::Mat src(2160, 3840, CV_8UC3), ref;
     cv::randu(src, 0, 256);
@@ -604,7 +603,7 @@ void testRoundTrip(WgpuContext& ctx, cv::RNG& rng) {
     check(wgpuDownload(ctx, g, back) && maxAbsDiff(f, back) == 0.0, "transfer",
           "f32 3ch upload/download round-trip is exact");
 
-    cv::Mat b(9, 5, CV_8UC1); // 45 bytes, not a multiple of 4
+    cv::Mat b(9, 5, CV_8UC1); // not a multiple of 4 bytes
     rng.fill(b, cv::RNG::UNIFORM, 0, 256);
     WgpuMat g8;
     wgpuUpload(ctx, b, g8);
@@ -614,8 +613,7 @@ void testRoundTrip(WgpuContext& ctx, cv::RNG& rng) {
     check(same, "transfer", "u8 odd-tail upload/download round-trip is exact");
 }
 
-// Processing submits while the GUI reads back. Without ImplicitDeviceSynchronization this crashes
-// inside Dawn.
+// Crashes inside Dawn without ImplicitDeviceSynchronization.
 void testConcurrentSubmitAndReadback(WgpuContext& ctx) {
     constexpr int kFrames = 600;
     cv::Mat srcA(72, 96, CV_8UC1, cv::Scalar(64));

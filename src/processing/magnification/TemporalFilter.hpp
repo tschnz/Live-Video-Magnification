@@ -8,39 +8,36 @@
 
 #include "processing/magnification/ComplexMat.hpp"
 
-// Temporal filters for Eulerian video magnification (reference implementation,
-// src/main/magnification/TemporalFilter.cpp).
+// After the reference src/main/magnification/TemporalFilter.cpp.
 namespace livim {
 
 // A zero low blend would freeze the slow lowpass on its first frame.
 inline double effectiveLowBlend(double coLow) { return coLow == 0.0 ? 0.01 : coLow; }
 
-// First-order IIR temporal bandpass (motion): difference of two exponential lowpasses. coLow/coHigh
-// are blend coefficients in [0,1] (NOT Hz), coLow < coHigh; the lowpass state buffers are carried
-// frame-to-frame by the caller and updated in place. dst = lowpassHi - lowpassLo.
+// dst = lowpassHi - lowpassLo, two exponential lowpasses that are updated in place. coLow < coHigh are
+// blend coefficients in [0,1], not Hz.
 void iirFilter(const cv::Mat& src, cv::Mat& dst, cv::Mat& lowpassHi, cv::Mat& lowpassLo,
                double coLow, double coHigh);
 
-// Weights for the frames of a window, oldest first, whose weighted sum is the ideally bandpassed value
-// of the newest frame. coLow/coHigh are Hz. The window is mirrored at its ends (DCT bins): with the
-// periodic window of a DFT, a frequency halfway between two bins cancels at the newest frame.
+// The weighted sum of a window, oldest frame first, is the bandpassed value of its newest frame.
+// coLow and coHigh are Hz. The window is mirrored at its ends (DCT bins), because with a periodic DFT
+// window a frequency halfway between two bins cancels at the newest frame.
 std::vector<float> idealBandpassWeights(int frames, double coLow, double coHigh, double framerate);
 
-// Colour temporal window length: next power of two of max(2*fps, 16), roughly two seconds.
+// About two seconds, rounded up to a power of two.
 int optimalColorBufferSize(double framerate);
 
 // Common GPUs cannot bind a storage buffer of 2 GiB or more.
 inline constexpr std::size_t kMaxColorWindowBytes = (std::size_t{1} << 31) - 4;
 
-// optimalColorBufferSize(), shortened if the window would exceed kMaxColorWindowBytes.
+// optimalColorBufferSize(), limited by kMaxColorWindowBytes.
 int colorWindowFrames(double framerate, std::size_t valuesPerFrame);
 
-// Design an order-N digital Butterworth low-pass (denominator out_a, numerator out_b).
-// Wn is the cutoff normalized to Nyquist (0..1).
+// Low-pass with denominator out_a and numerator out_b. The cutoff Wn is relative to Nyquist, 0..1.
 void butterworth(unsigned int N, double Wn, std::vector<double>& out_a, std::vector<double>& out_b);
 
-// Per-level order-2 Butterworth IIR (Direct Form II) on the Riesz quaternionic phase. One instance
-// per cutoff; the low/high difference is the temporal bandpass. State is kept per pyramid level.
+// Order-2 Butterworth low-pass on the Riesz phase, one instance per cutoff. The difference of two is the
+// bandpass.
 class RieszTemporalFilter {
 public:
     RieszTemporalFilter(double frq, double fps, const std::vector<std::pair<int, int>>& lvlSizes);

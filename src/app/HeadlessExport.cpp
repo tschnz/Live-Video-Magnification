@@ -187,16 +187,16 @@ int runHeadlessExport(int argc, char** argv) {
     ui.captureFps = getD("--capture-fps", sourceFps);
     ui.amplification = getI("--amplification", ui.amplification);
     ui.wavelength = getD("--wavelength", ui.wavelength);
-    ui.low = getD("--low", ui.low);
-    ui.high = getD("--high", ui.high);
+    ui.lowHz = getD("--low", ui.lowHz);
+    ui.highHz = getD("--high", ui.highHz);
     ui.chroma = getI("--chroma", ui.chroma);
     ui.levels = getI("--levels", ui.levels);
     {
         // The Butterworth design breaks down above Nyquist.
         const double nyquist = (ui.captureFps > 0.0 ? ui.captureFps : 30.0) / 2.0;
-        ui.low = std::clamp(ui.low, 0.0, nyquist);
-        ui.high = std::clamp(ui.high, 0.0, nyquist);
-        if (ui.low >= ui.high) errors.push_back("--low must be less than --high");
+        ui.lowHz = std::clamp(ui.lowHz, 0.0, nyquist);
+        ui.highHz = std::clamp(ui.highHz, 0.0, nyquist);
+        if (ui.lowHz >= ui.highHz) errors.push_back("--low must be less than --high");
     }
 
     ExportRequest req;

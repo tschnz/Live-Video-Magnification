@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib> // std::abs(int)
+#include <cstdlib>
 
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -12,25 +12,25 @@
 namespace livim {
 namespace {
 
-constexpr double kTrackH = 5.0;   // groove thickness, px
-constexpr double kHandleR = 7.0;  // handle radius, px
-constexpr int    kHitPx = 10;     // grab radius around a handle, px
+constexpr double kTrackHeightPx = 5.0;
+constexpr double kHandleRadiusPx = 7.0;
+constexpr int    kHandleGrabRadiusPx = 10;
 
 } // namespace
 
 RangeSlider::RangeSlider(QWidget* parent) : QWidget(parent) {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
-    setMinimumHeight(static_cast<int>(2 * kHandleR + 6));
+    setMinimumHeight(static_cast<int>(2 * kHandleRadiusPx + 6));
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setMinimumWidth(120);
 }
 
-QSize RangeSlider::sizeHint() const { return QSize(200, static_cast<int>(2 * kHandleR + 6)); }
+QSize RangeSlider::sizeHint() const { return QSize(200, static_cast<int>(2 * kHandleRadiusPx + 6)); }
 
-// Handle-centre travel range, inset by the handle radius so extremes never clip.
-double RangeSlider::trackLeft() const { return kHandleR; }
-double RangeSlider::trackRight() const { return width() - kHandleR; }
+// Inset by the handle radius, so the handles are never clipped.
+double RangeSlider::trackLeft() const { return kHandleRadiusPx; }
+double RangeSlider::trackRight() const { return width() - kHandleRadiusPx; }
 
 int RangeSlider::valueToX(double v) const {
     double frac;
@@ -56,7 +56,6 @@ double RangeSlider::snap(double v) const {
     return std::clamp(min_ + std::round((v - min_) / s) * s, min_, max_);
 }
 
-// Keep low_ < high_ by at least one step; prefer pushing high up, else pull low down.
 void RangeSlider::enforceGap() {
     const double s = step_ > 0.0 ? step_ : 1.0;
     if (high_ - low_ >= s) return;
@@ -90,7 +89,7 @@ void RangeSlider::setLogScale(bool on) {
 void RangeSlider::setValues(double low, double high) {
     low_ = snap(low);
     high_ = snap(high);
-    if (high_ < low_) high_ = low_; // tolerate inverted input
+    if (high_ < low_) high_ = low_;
     enforceGap();
     update();
 }
@@ -136,28 +135,28 @@ void RangeSlider::paintEvent(QPaintEvent*) {
 
     const double cy = height() / 2.0;
     const QPalette& pal = palette();
-    const QColor groove = pal.color(QPalette::Mid);       // theme @line
-    const QColor fill = pal.color(QPalette::Highlight);   // theme @accent
+    const QColor groove = pal.color(QPalette::Mid);
+    const QColor fill = pal.color(QPalette::Highlight);
     const QColor border = pal.color(QPalette::Mid);
 
     p.setPen(Qt::NoPen);
     p.setBrush(groove);
-    p.drawRoundedRect(QRectF(0.0, cy - kTrackH / 2.0, static_cast<double>(width()), kTrackH),
-                      kTrackH / 2.0, kTrackH / 2.0);
+    p.drawRoundedRect(QRectF(0.0, cy - kTrackHeightPx / 2.0, static_cast<double>(width()), kTrackHeightPx),
+                      kTrackHeightPx / 2.0, kTrackHeightPx / 2.0);
 
     const int lx = valueToX(low_), hx = valueToX(high_);
     p.setBrush(fill);
-    p.drawRoundedRect(QRectF(lx, cy - kTrackH / 2.0, std::max(0, hx - lx), kTrackH),
-                      kTrackH / 2.0, kTrackH / 2.0);
+    p.drawRoundedRect(QRectF(lx, cy - kTrackHeightPx / 2.0, std::max(0, hx - lx), kTrackHeightPx),
+                      kTrackHeightPx / 2.0, kTrackHeightPx / 2.0);
 
     auto drawHandle = [&](int x, bool lit) {
         p.setBrush(QColor("#FFFFFF"));
         p.setPen(QPen(lit ? fill : border, 1.0));
-        p.drawEllipse(QPointF(static_cast<double>(x), cy), kHandleR, kHandleR);
+        p.drawEllipse(QPointF(static_cast<double>(x), cy), kHandleRadiusPx, kHandleRadiusPx);
     };
     const bool lowLit = drag_ == Handle::Low || (drag_ == Handle::None && hover_ == Handle::Low);
     const bool highLit = drag_ == Handle::High || (drag_ == Handle::None && hover_ == Handle::High);
-    // Inactive handle first so the active one wins any overlap.
+    // The active handle is drawn last, on top.
     if (active_ == Handle::Low) { drawHandle(hx, highLit); drawHandle(lx, lowLit); }
     else                        { drawHandle(lx, lowLit);  drawHandle(hx, highLit); }
 }
@@ -177,10 +176,10 @@ void RangeSlider::mouseMoveEvent(QMouseEvent* e) {
         moveActiveTo(x);
         return;
     }
-    // `cand`, not `near`: `near`/`far` are <windows.h> macros.
+    // Not named `near`, which is a <windows.h> macro.
     const Handle cand = nearestHandle(x);
     const int hx = valueToX(cand == Handle::Low ? low_ : high_);
-    const Handle h = std::abs(x - hx) <= kHitPx ? cand : Handle::None;
+    const Handle h = std::abs(x - hx) <= kHandleGrabRadiusPx ? cand : Handle::None;
     if (h != hover_) { hover_ = h; update(); }
 }
 

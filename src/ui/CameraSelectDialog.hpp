@@ -12,13 +12,12 @@ class QPushButton;
 
 namespace livim {
 
-// Lists capture devices; selectedDeviceIndex() is the cv::VideoCapture ordinal.
 class CameraSelectDialog : public QDialog {
     Q_OBJECT
 public:
     explicit CameraSelectDialog(QWidget* parent = nullptr);
 
-    int selectedDeviceIndex() const { return selectedIndex_; }     // -1 if none chosen
+    int selectedDeviceIndex() const { return selectedIndex_; }     // for cv::VideoCapture; -1 = none
     QString selectedDeviceName() const { return selectedName_; }
 
 private slots:

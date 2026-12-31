@@ -3,7 +3,7 @@
 #include <QString>
 #include <QWidget>
 
-#include "processing/IProcessor.hpp" // MagnificationMode, MagnificationParams
+#include "processing/IProcessor.hpp"
 
 class QEvent;
 class QGroupBox;
@@ -15,28 +15,24 @@ class MagnificationControls;
 class SegmentedControl;
 class ToggleSwitch;
 
-// Right-hand processing inspector. Source-agnostic: emits intent signals MainWindow forwards to
-// PlaybackController, and exposes setters the window calls to reflect source state.
 class ProcessingPanel : public QWidget {
     Q_OBJECT
 public:
     explicit ProcessingPanel(QWidget* parent = nullptr);
 
-    // Locks the engine to the CPU without re-emitting.
+    // Switches to the CPU engine. Emits nothing.
     void setGpuUnavailable(const QString& reason);
-    // Disabled for an already single-channel source.
     void setGrayscaleAvailable(bool available);
 
-    // Caps the Levels control to what the source resolution supports.
+    // Limits the levels to what the frame size supports.
     void setMaxLevels(int maxLevels);
 
-    // Clamps the Hz cutoffs to Nyquist (fps/2).
+    // Limits the frequencies to Nyquist.
     void setCaptureFps(double fps);
 
-    // Shows/hides the "Reset ROI" button.
     void setRoiActive(bool active);
 
-    // Reflects the "Select ROI" toggle state without re-emitting.
+    // Emits nothing.
     void setRoiSelecting(bool selecting);
 
 signals:

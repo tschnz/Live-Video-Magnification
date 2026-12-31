@@ -45,13 +45,13 @@ enum class WgpuKernel {
 // The device shared by the processing thread and the GUI thread.
 class WgpuContext {
 public:
-    // Brought up on first use; nullptr when WebGPU is unusable.
+    // nullptr when WebGPU is unusable.
     static WgpuContext* instance();
 
-    // Like instance(), but throws when there is no working device.
+    // Throws when WebGPU is unusable.
     static WgpuContext& require();
 
-    // True once the device failed to come up or broke. Does not bring it up.
+    // Does not create the device.
     static bool failed();
 
     wgpu::Instance& inst() { return instance_; }
@@ -64,10 +64,10 @@ public:
 
     bool wait(const wgpu::Future& f, std::uint64_t timeoutNs = kDefaultWaitNs);
 
-    // Blocks until all submitted work has completed.
+    // Waits for all submitted work.
     bool drain();
 
-    // Set on device loss or an uncaptured error, for good.
+    // Set permanently on device loss or an uncaptured error.
     bool broken() const { return broken_; }
     std::string lastError() const {
         std::lock_guard<std::mutex> lock(errMutex_);

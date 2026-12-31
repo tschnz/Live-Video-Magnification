@@ -60,7 +60,7 @@ ProcessingPanel::ProcessingPanel(QWidget* parent) : QWidget(parent) {
 
     layout->addWidget(fieldLabel("Resolution", this));
     resolutionSeg_ = new SegmentedControl(this);
-    // Segment order must match kDivisors below.
+    // Must match kDivisors.
     resolutionSeg_->addSegment("1/1");
     resolutionSeg_->addSegment("1/2");
     resolutionSeg_->addSegment("1/4");
@@ -81,7 +81,7 @@ ProcessingPanel::ProcessingPanel(QWidget* parent) : QWidget(parent) {
     roiResetButton_ = new QPushButton(" Reset ROI", this);
     roiResetButton_->setIconSize(QSize(16, 16));
     roiResetButton_->setToolTip("Clear the region of interest and process the full frame again.");
-    roiResetButton_->setVisible(false); // shown only once an ROI is active
+    roiResetButton_->setVisible(false);
     auto* roiRow = new QWidget(this);
     auto* roiRowLayout = new QHBoxLayout(roiRow);
     roiRowLayout->setContentsMargins(0, 0, 0, 0);

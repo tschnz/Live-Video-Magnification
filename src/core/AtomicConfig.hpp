@@ -8,8 +8,7 @@
 
 namespace livim {
 
-// RCU-style live config: the GUI publishes an immutable config atomically; the processing
-// loop reads the current pointer once per frame. No lock is held across both threads.
+// The GUI publishes an immutable config, the processing thread reads it once per frame.
 template <class T>
 class AtomicConfig {
 public:
@@ -25,7 +24,6 @@ public:
     }
 
 private:
-    // libc++ has no std::atomic<std::shared_ptr> (see core/AtomicSharedPtr.hpp).
     AtomicSharedPtr<const T> cur_;
 };
 

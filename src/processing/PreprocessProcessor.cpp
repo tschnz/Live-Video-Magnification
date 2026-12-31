@@ -16,7 +16,6 @@ FrameRef PreprocessProcessor::process(const FrameRef& in, const ProcessorConfig&
 
     const cv::Mat& src = in->cpu;
 
-    // ROI is normalized [0,1] against the FULL source frame; clamp inside the frame, keep >= 1px.
     cv::Rect roi(0, 0, src.cols, src.rows);
     if (p.roiEnabled) {
         int x = static_cast<int>(std::lround(static_cast<double>(p.roiX) * src.cols));
@@ -30,8 +29,7 @@ FrameRef PreprocessProcessor::process(const FrameRef& in, const ProcessorConfig&
         roi = cv::Rect(x, y, w, h);
     }
 
-    // Crop first (header-only view), then resize. Downstream must get its own buffer: the pooled
-    // input frame is recycled once we return, so a plain crop is copied out.
+    // The pooled input frame is reused after this returns, so a plain crop has to be copied.
     cv::Mat cropped = src(roi);
     cv::Mat outMat;
     if (divisor > 1) {
@@ -42,7 +40,6 @@ FrameRef PreprocessProcessor::process(const FrameRef& in, const ProcessorConfig&
         cropped.copyTo(outMat);
     }
 
-    // Update the size fields; the renderer keys on Frame::width/height, not the cv::Mat dims.
     auto out = std::make_shared<Frame>(*in);
     out->cpu = outMat;
     out->width = outMat.cols;

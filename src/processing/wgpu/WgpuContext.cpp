@@ -92,8 +92,7 @@ bool WgpuContext::initialize() {
     if (!instance_) return false;
 
     wgpu::RequestAdapterOptions opts = {};
-    // The default adapter on hybrid laptops is often the integrated GPU. Keep in sync with the probe
-    // in GpuSupport.cpp.
+    // On hybrid laptops the default adapter is often the integrated GPU. Keep in sync with GpuSupport.cpp.
     opts.powerPreference = wgpu::PowerPreference::HighPerformance;
     if (const char* fb = std::getenv("LIVIM_WGPU_FORCE_FALLBACK"); fb && fb[0] == '1')
         opts.forceFallbackAdapter = true;

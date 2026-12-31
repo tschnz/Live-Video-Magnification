@@ -8,8 +8,7 @@
 
 namespace livim {
 
-// Captures from a webcam, free-running at the camera's delivery rate, pushing every frame losslessly
-// (BLOCK). Do NOT set CAP_PROP_BUFFERSIZE=1: dropping frames corrupts the temporal magnification.
+// Do not set CAP_PROP_BUFFERSIZE=1: dropped frames corrupt the temporal filters.
 class CameraSource : public SourceBase {
 public:
     CameraSource(int deviceIndex, FrameQueue* out, FramePool* pool, Instrumentation* instr);

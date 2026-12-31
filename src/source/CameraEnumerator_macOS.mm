@@ -1,7 +1,6 @@
 #include "source/CameraEnumerator.hpp"
 
-// Opening a device triggers the camera-permission prompt, which requires NSCameraUsageDescription
-// in the app bundle's Info.plist (see cmake/Info.plist.in).
+// Opening a device needs NSCameraUsageDescription in Info.plist (cmake/Info.plist.in).
 
 #import <AVFoundation/AVFoundation.h>
 
@@ -14,8 +13,7 @@ namespace livim {
 std::vector<CameraDevice> enumerateCameras() {
     std::vector<CameraDevice> out;
 
-    // Must match the ordering OpenCV's AVFoundation backend uses so the position here matches the
-    // index cv::VideoCapture opens. +devicesWithMediaType: is deprecated but is that order.
+    // Deprecated, but OpenCV's AVFoundation backend uses this order for its indices.
     NSArray<AVCaptureDevice*>* devices = [AVCaptureDevice devicesWithMediaType:AVMediaTypeVideo];
     int i = 0;
     for (AVCaptureDevice* device in devices) {
@@ -28,7 +26,7 @@ std::vector<CameraDevice> enumerateCameras() {
 }
 
 std::vector<int> preferredCaptureApis() {
-    // CAP_ANY falls back if the AVFoundation backend wasn't compiled into this OpenCV build.
+    // CAP_ANY in case OpenCV was built without AVFoundation.
     return {cv::CAP_AVFOUNDATION, cv::CAP_ANY};
 }
 

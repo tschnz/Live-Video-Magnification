@@ -17,19 +17,16 @@
 #include "processing/magnification/SpatialFilter.hpp"
 #include "processing/magnification/TemporalFilter.hpp"
 
-// Eulerian video magnification core, after the reference Magnificator's laplaceMagnify /
-// colorMagnify / rieszMagnify (src/main/magnification/Magnificator.cpp). WgpuMagnifyCore runs the
-// same steps on the GPU; test_wgpu_ops and test_magnification_equivalence compare the two.
-// Each magnify*() returns true and fills (out8u, outFmt) with the 8-bit result, or false to
-// signal a passthrough (first frame after a reset, or warmup).
+// After the reference Magnificator (src/main/magnification/Magnificator.cpp). WgpuMagnifyCore runs the
+// same steps on the GPU, and the tests compare the two.
+// The magnify functions return false if there is no output yet: first frame after a reset, or warmup.
 namespace livim::magcore {
 
-// Amplification booster for better visualization (DEFAULT_LAP_MAG_EXAGGERATION)
+// DEFAULT_LAP_MAG_EXAGGERATION in the reference.
 inline constexpr double kExaggeration = 2.0;
 
-// Amplification of pyramid level L, capped by its spatial wavelength; 0 below the cutoff, where the
-// reference goes negative and reverses the motion. The finest level (noise) and the residual get 0.
-// Shared with the GPU core.
+// Capped by the spatial wavelength of level L. 0 below the cutoff, where the reference goes negative and
+// reverses the motion, and 0 for the finest level (noise) and the residual.
 inline double motionLevelGain(const MagnificationParams& p, int L, int levels, cv::Size size) {
     if (L == 0 || L == levels) return 0.0;
     const double delta = p.coWavelength / (8.0 * (1.0 + p.amplification));
@@ -42,26 +39,24 @@ inline double motionLevelGain(const MagnificationParams& p, int L, int levels, c
 }
 
 struct MotionState {
-    std::vector<cv::Mat> lowpassHi; // per pyramid level, CV_32F (levels+1 mats)
+    std::vector<cv::Mat> lowpassHi; // one per level plus the residual
     std::vector<cv::Mat> lowpassLo;
     bool empty() const { return lowpassHi.empty(); }
     void reset() { lowpassHi.clear(); lowpassLo.clear(); }
 };
 
 struct ColorState {
-    std::deque<cv::Mat> window; // smallest Gaussian level of the last frames, oldest first
+    std::deque<cv::Mat> window; // smallest Gaussian level per frame, oldest first
     void reset() { window.clear(); }
 };
 
 struct RieszState {
     std::shared_ptr<RieszPyramid> cur, old;
-    std::shared_ptr<RieszTemporalFilter> lo, hi; // low-/high-cutoff Butterworth
+    std::shared_ptr<RieszTemporalFilter> lo, hi;
     void reset() { cur.reset(); old.reset(); lo.reset(); hi.reset(); }
 };
 
-// Tracks the last structural parameters (mode/levels/size/channels/preprocess geometry/segment, and
-// the framerate in colour mode) so the caller can drop temporal state on a structural change -- the
-// equivalent of the reference GUI calling Magnificator::clearBuffer().
+// Detects changes that invalidate the temporal state.
 struct StructuralTracker {
     MagnificationMode mode = MagnificationMode::None;
     int levels = -1;
@@ -71,10 +66,10 @@ struct StructuralTracker {
     double framerate = -1.0;
     std::uint32_t segment = 0;
 
-    // Returns true if a structural change occurred (caller must reset temporal state).
+    // True if the caller must reset its temporal state.
     bool update(const ProcessorConfig& cfg, int lv, int ch, cv::Size sz, std::uint32_t seg) {
         const MagnificationParams& p = cfg.magnification;
-        // The colour window length and its frequency bins depend on the framerate.
+        // The window length and its frequency bins depend on the framerate.
         const bool colorFramerateChanged =
             p.mode == MagnificationMode::Color && p.framerate != framerate;
         const bool change = p.mode != mode || lv != levels || sz != size || ch != channels ||
@@ -91,7 +86,7 @@ struct StructuralTracker {
         return change;
     }
 
-    // Partial clear for the disabled/identity path; the next real frame re-syncs the rest.
+    // The next processed frame counts as a change.
     void disable() {
         mode = MagnificationMode::None;
         levels = -1;
@@ -106,7 +101,6 @@ struct StructuralTracker {
     }
 };
 
-// Motion / Laplace (reference laplaceMagnify).
 inline bool magnifyMotion(const cv::Mat& in8u, const MagnificationParams& p, int levels,
                           int channels, MotionState& st, cv::Mat& out8u, PixelFormat& outFmt) {
     const bool color = channels >= 3;
@@ -160,8 +154,7 @@ inline bool magnifyMotion(const cv::Mat& in8u, const MagnificationParams& p, int
     return true;
 }
 
-// Colour (reference colorMagnify: Gaussian + ideal bandpass). Every step is linear per channel, so a
-// YCrCb round trip would not change the result.
+// Every step is linear per channel, so this works in BGR without a YCrCb round trip.
 inline bool magnifyColor(const cv::Mat& in8u, const MagnificationParams& p, int levels,
                          int channels, ColorState& st, cv::Mat& out8u, PixelFormat& outFmt) {
     const bool color = channels >= 3;
@@ -191,7 +184,7 @@ inline bool magnifyColor(const cv::Mat& in8u, const MagnificationParams& p, int 
     return true;
 }
 
-// Riesz / Phase (reference rieszMagnify). Only luminance is magnified.
+// Magnifies luminance only.
 inline bool magnifyRiesz(const cv::Mat& in8u, const MagnificationParams& p, int levels,
                          int channels, RieszState& st, cv::Mat& out8u, PixelFormat& outFmt) {
     const bool color = channels >= 3;

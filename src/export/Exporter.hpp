@@ -15,9 +15,7 @@ namespace livim {
 
 class LatestFrameMailbox;
 
-// Offline render+encode worker shared by both export cases (file vs. recorded camera buffer). Runs a
-// FRESH magnification chain fed strictly in order (the temporal filters are stateful) on its OWN
-// thread, sharing no mutable state with the live pipeline.
+// Renders and encodes on its own thread with its own processing chain, independent of the live pipeline.
 class Exporter {
 public:
     Exporter() = default;
@@ -26,24 +24,22 @@ public:
     Exporter(const Exporter&) = delete;
     Exporter& operator=(const Exporter&) = delete;
 
-    // Start an export on a background thread, taking ownership of the frame source. Call only when
-    // idle or after a finished run. If `preview` is set, processed frames are published latest-wins.
+    // Call only when idle or after a finished run. Processed frames are also published to `preview`.
     void start(std::unique_ptr<IExportFrameSource> source, ExportRequest request,
                LatestFrameMailbox* preview = nullptr);
 
-    // Idempotent. The worker stops at the next frame boundary.
+    // Takes effect at the next frame. Idempotent.
     void abort();
 
     // Blocks for at most one frame's work.
     void join();
 
-    // Thread-safe.
     ExportProgress progress() const;
 
 private:
     void run(std::unique_ptr<IExportFrameSource> source, ExportRequest request);
 
-    LatestFrameMailbox*     preview_ = nullptr; // set before the thread starts
+    LatestFrameMailbox*     preview_ = nullptr;
     std::thread             thread_;
     std::atomic<bool>       abort_{false};
     std::atomic<ExportPhase> phase_{ExportPhase::Idle};
@@ -54,7 +50,7 @@ private:
     mutable std::mutex      msgMu_;
     std::string             error_;
     std::string             codecUsed_;
-    std::string             outputPath_; // actual file written, may differ after a fallback
+    std::string             outputPath_; // may differ from the request after a fallback
 };
 
 } // namespace livim

@@ -62,8 +62,8 @@ void WgpuRecorder::dispatch(WgpuKernel k, std::initializer_list<wgpu::Buffer> st
     assert(!submitted_);
     assert(paramBytes <= kSlotBytes);
 
-    // Every dispatch needs its own slot: WriteBuffer runs before the submit, so a reused slot would
-    // overwrite the params of earlier dispatches.
+    // WriteBuffer runs before the submit, so reusing a slot would overwrite the params of earlier
+    // dispatches.
     const std::uint32_t bufIdx = nextSlot_ / kSlotsPerBuf;
     const std::uint32_t slotInBuf = nextSlot_ % kSlotsPerBuf;
     if (bufIdx >= uniformBufs_.size()) {
@@ -118,7 +118,7 @@ void WgpuRecorder::submit() {
 namespace wgpu_ops {
 namespace {
 
-// Uniform structs must match the Params struct of their shaders, padding included.
+// Must match the Params struct of the shaders, padding included.
 struct CountScaleParams {
     std::uint32_t count;
     std::uint32_t pad0;

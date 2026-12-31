@@ -22,7 +22,6 @@
 namespace livim {
 namespace {
 
-// A frame's pixels as 3-channel BGR8 (grayscale expanded).
 cv::Mat toBgr(const FrameRef& f) {
     const cv::Mat& m = f->cpu;
     if (m.empty()) return cv::Mat();
@@ -31,7 +30,7 @@ cv::Mat toBgr(const FrameRef& f) {
         cv::cvtColor(m, bgr, cv::COLOR_GRAY2BGR);
         return bgr;
     }
-    return m; // already BGR8, and callers only read it
+    return m; // shared, callers only read it
 }
 
 void drawLabel(cv::Mat& canvas, const std::string& text, int x, int y, double scale) {
@@ -50,7 +49,7 @@ void drawLabel(cv::Mat& canvas, const std::string& text, int x, int y, double sc
                 cv::Scalar(255, 255, 255), thickness, cv::LINE_AA);
 }
 
-// Panes are cropped to common EVEN dimensions, which H.264/FFV1 require.
+// H.264 and FFV1 need even dimensions, so panes are cropped to them.
 cv::Mat compose(const FrameRef& orig, const FrameRef& proc, SplitMode split, bool overlay) {
     cv::Mat p = toBgr(proc);
     if (split == SplitMode::None) {
@@ -59,7 +58,7 @@ cv::Mat compose(const FrameRef& orig, const FrameRef& proc, SplitMode split, boo
         return p(cv::Rect(0, 0, w, h)).clone();
     }
     cv::Mat o = toBgr(orig);
-    if (o.empty()) o = p; // fall back if the original tap is missing
+    if (o.empty()) o = p;
     const int w = (std::min(o.cols, p.cols)) & ~1;
     const int h = (std::min(o.rows, p.rows)) & ~1;
     if (w <= 0 || h <= 0) return cv::Mat();
@@ -88,8 +87,7 @@ cv::Mat compose(const FrameRef& orig, const FrameRef& proc, SplitMode split, boo
     return canvas;
 }
 
-// On success `codecOut` names the fourcc actually opened and `path` is updated to the file
-// actually created, which a fallback may have changed.
+// A fallback may change `path`. `codecOut` names the fourcc actually opened.
 bool openWriter(cv::VideoWriter& w, ExportFormat fmt, std::string& path, double fps, cv::Size size,
                 std::string& codecOut) {
     auto tryOpen = [&](int fourcc, const std::string& p, const char* name) {
@@ -192,15 +190,15 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
     };
 
     cv::VideoWriter writer;
-    std::string partialFile; // what the writer has open or left unfinished
+    std::string partialFile; // open in the writer or left unfinished
 
-    // Runs on every exit path, so that no unfinished file stays behind.
+    // Runs on every exit path, so no unfinished file stays behind.
     struct Finalizer {
         cv::VideoWriter& writer;
         std::string& partialFile;
         IExportFrameSource* source;
         ~Finalizer() {
-            writer.release(); // first: Windows can't delete an open file
+            writer.release(); // Windows can't delete an open file
             if (!partialFile.empty()) {
                 std::error_code ec;
                 std::filesystem::remove(pathFromUtf8(partialFile), ec);
@@ -215,20 +213,17 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
             return;
         }
 
-        // Capture FPS (the algorithm rate) is separate from fileFps (output cadence; 0 = follow the
-        // capture rate), e.g. process a 1000 fps slow-mo at its true rate but write a 30 fps file.
+        // A 1000 fps recording can be processed at its true rate and written as a 30 fps file.
         const double captureFps = request.config.magnification.framerate > 0.0
                                       ? request.config.magnification.framerate
                                       : 30.0;
         const double fileFps = request.fileFps > 0.0 ? request.fileFps : captureFps;
         framesTotal_.store(source->frameCount(), std::memory_order_relaxed);
 
-        // Same factory the live pipeline uses, built once and fed in order so the stateful
-        // temporal filters stay correct.
         std::vector<std::unique_ptr<IProcessor>> chain =
             insertSpaceBoundaries(buildProcessors(request.pipeline), MemSpace::Cpu);
 
-        ProcessorConfig cfg = request.config;     // by value -> fixed output size for the whole file
+        ProcessorConfig cfg = request.config;
         cfg.magnification.framerate = captureFps;
 
         cv::Size outSize;
@@ -250,8 +245,7 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
             in->height = raw.rows;
             in->format = raw.channels() == 1 ? PixelFormat::Gray8 : PixelFormat::BGR8;
             in->space = MemSpace::Cpu;
-            // With a preview the display reads this frame asynchronously, so it must own its pixels
-            // (the next next() decodes into `raw` in place); the encode-only path can alias.
+            // The preview reads this frame while next() already decodes into `raw`.
             in->cpu = preview_ ? raw.clone() : raw;
 
             FrameRef original;
@@ -285,7 +279,7 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
                 partialFile = outPath;
             }
             if (canvas.size() != outSize)
-                cv::resize(canvas, canvas, outSize); // defensive; sizes are fixed
+                cv::resize(canvas, canvas, outSize);
             writer.write(canvas);
             framesDone_.fetch_add(1, std::memory_order_relaxed);
         }
@@ -298,14 +292,13 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
         } else if (partialFile.empty()) {
             fail("No frame could be decoded in the selected range.");
         } else if (!reachesLastFrame(outPath, framesDone_.load())) {
-            partialFile.clear(); // the check can't be sure, so the file is the user's to delete
+            partialFile.clear(); // the check can be wrong, so leave the file to the user
             fail("The written file is incomplete. Is the disk full?");
         } else {
             partialFile.clear();
             phase_.store(ExportPhase::Done, std::memory_order_release);
         }
     } catch (const std::exception& e) {
-        // An exception escaping the worker thread would std::terminate the app.
         fail(std::string("Export failed: ") + e.what());
     } catch (...) {
         fail("Export failed: unknown error.");

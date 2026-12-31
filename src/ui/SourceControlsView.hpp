@@ -7,7 +7,6 @@ class QPushButton;
 
 namespace livim {
 
-// Base class for a source-specific control panel with shared, source-agnostic transport signals.
 class SourceControlsView : public QWidget {
     Q_OBJECT
 public:
@@ -29,8 +28,8 @@ protected:
 
 signals:
     void playPauseRequested();
-    void stopRequested();          // not emitted by views without a Stop control
-    void loopToggled(bool enabled); // not emitted by views without a Loop control
+    void stopRequested();
+    void loopToggled(bool enabled);
 };
 
 } // namespace livim

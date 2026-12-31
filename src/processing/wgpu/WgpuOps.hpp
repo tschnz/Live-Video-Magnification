@@ -12,7 +12,7 @@
 
 namespace livim {
 
-// Records one frame of compute dispatches and submits them together.
+// Submits all dispatches of a frame together.
 class WgpuRecorder {
 public:
     explicit WgpuRecorder(WgpuContext& ctx);
@@ -21,19 +21,19 @@ public:
                   std::uint32_t paramBytes, std::uint32_t groupsX, std::uint32_t groupsY = 1,
                   std::uint32_t groupsZ = 1);
 
-    // One invocation per element, for the kernels that index with num_workgroups. Counts above
-    // WebGPU's 65535 groups per dimension wrap into Y.
+    // For kernels that index with num_workgroups. Counts above WebGPU's 65535 groups per dimension wrap
+    // into Y.
     void dispatchElements(WgpuKernel k, std::initializer_list<wgpu::Buffer> storage,
                           const void* params, std::uint32_t paramBytes, std::size_t elems);
 
-    // Copies the first `bytes` bytes, 0 = all.
+    // bytes = 0 copies everything.
     void copy(const WgpuMat& src, WgpuMat& dst, std::uint64_t bytes = 0);
 
     void clear(WgpuMat& m);
 
     void submit();
 
-    // Workgroup counts for the kernels' @workgroup_size of 256 and 16x16.
+    // Match the kernels' @workgroup_size of 256 and 16x16.
     static std::uint32_t groups1d(std::size_t elems) {
         return static_cast<std::uint32_t>((elems + 255) / 256);
     }
@@ -122,7 +122,7 @@ void rieszFinalizeYcc(WgpuRecorder& r, const WgpuMat& magY, const WgpuMat& cr, c
 
 void windowPush(WgpuRecorder& r, const WgpuMat& src, WgpuMat& window, int plen, int cap, int col);
 
-// `weights` holds one factor per frame, oldest first; w frames are filled and head is the oldest.
+// `weights` has one factor per frame, oldest first.
 void windowSum(WgpuRecorder& r, const WgpuMat& window, const WgpuMat& weights, WgpuMat& outCol,
                int plen, int cap, int w, int head);
 
@@ -135,7 +135,7 @@ void resizeBilinear(WgpuRecorder& r, const WgpuMat& src, WgpuMat& dst);
 // `src` must be continuous.
 void wgpuUpload(WgpuContext& ctx, const cv::Mat& src, WgpuMat& dst);
 
-// Blocks until the data is back. False on a device error or timeout.
+// Blocks until the data arrives. False on a device error or timeout.
 bool wgpuDownload(WgpuContext& ctx, const WgpuMat& src, cv::Mat& dst);
 
 } // namespace livim

@@ -21,9 +21,7 @@ namespace livim {
 
 class Instrumentation;
 
-// Presents the latest {original, processed} pair pulled from the mailbox on a timer.
-// Threading: the GL context is current only on the GUI thread (initializeGL/paintGL/resizeGL);
-// the widget holds the shared_ptr during upload so the Mats stay alive.
+// Polls the mailbox on a timer and draws the latest frame.
 class DisplayWidget : public QOpenGLWidget,
                       protected QOpenGLFunctions_3_3_Core,
                       public IVideoRenderer {
@@ -46,11 +44,11 @@ public:
 
     void setViewMode(ViewMode mode);
 
-    // Arm ROI drawing: a left-button drag defines a rectangle and emits roiSelected.
+    // While enabled, dragging a rectangle emits roiSelected.
     void setRoiDrawingEnabled(bool enabled);
 
 signals:
-    void roiSelected(float x, float y, float w, float h); // normalized [0,1] rect, image space
+    void roiSelected(float x, float y, float w, float h); // normalized [0,1], relative to the image
 
 protected:
     void initializeGL() override;
@@ -63,7 +61,7 @@ protected:
 
 private:
     struct Tex {
-        unsigned int id = 0; // GLuint
+        unsigned int id = 0;
         int w = 0;
         int h = 0;
         int channels = 0;
@@ -71,16 +69,16 @@ private:
     };
 
     struct Pane {
-        QRectF region; // logical widget coords
-        bool original; // true = original frame/label, false = processed
+        QRectF region;
+        bool showsOriginal;
     };
 
     void uploadFrame(const Frame& f, Tex& tex);
-    // Letterbox-fits `tex` into the framebuffer-pixel region [vx,vy,vw,vh].
+    // The region is in framebuffer pixels.
     void drawTexture(const Tex& tex, int vx, int vy, int vw, int vh);
 
-    int layoutPanes(Pane panes[2]) const; // fills 1-2 panes for the ViewMode; returns the count
-    QRectF letterboxRect(const QRectF& region) const; // logical coords
+    int layoutPanes(Pane panes[2]) const; // returns the number of panes
+    QRectF letterboxRect(const QRectF& region) const;
     QRectF paneImageRect(const QPointF& p) const;
     void updateLabels();
 
@@ -93,22 +91,23 @@ private:
     QOpenGLBuffer vbo_{QOpenGLBuffer::VertexBuffer};
 
     Tex texProc_;
-    Tex texOrig_; // pre-magnification frame
+    Tex texOrig_;
 
     DisplayFrameRef shown_; // what the textures hold; null forces an upload
 
     ViewMode viewMode_ = ViewMode::Processed;
 
-    // Pane labels are child widgets, avoiding a GL/QPainter glyph-atlas conflict.
+    // Drawing text with QPainter would conflict with our GL state.
     QLabel* paneLabel_[2] = {nullptr, nullptr};
 
-    // Signature of the last layout the labels were positioned for.
-    int lblSigW_ = -1, lblSigH_ = -1, lblSigTexW_ = -1, lblSigTexH_ = -1, lblSigMode_ = -1;
+    // Layout the labels were last positioned for.
+    int labelLayoutW_ = -1, labelLayoutH_ = -1, labelLayoutMode_ = -1;
+    int labelLayoutTexW_ = -1, labelLayoutTexH_ = -1;
 
     bool roiDrawing_ = false;
     QRubberBand* rubberBand_ = nullptr;
     QPoint roiOrigin_;
-    QRectF roiDrawRect_; // image rect of the pane where the current drag started
+    QRectF roiDrawRect_;
 };
 
 } // namespace livim

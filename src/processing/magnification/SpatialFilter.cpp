@@ -38,7 +38,7 @@ void buildLaplacePyr(const cv::Mat& img, int levels, std::vector<cv::Mat>& pyr) 
     for (int level = 0; level < levels; ++level) {
         cv::Mat down, up, band;
         cv::pyrDown(current, down);
-        // Explicit size, so odd dimensions reconstruct exactly.
+        // Odd dimensions only reconstruct with an explicit size.
         cv::pyrUp(down, up, current.size());
         cv::subtract(current, up, band);
         pyr.push_back(band);

@@ -23,7 +23,7 @@ ExportProgressDialog::ExportProgressDialog(bool isCamera, QWidget* parent) : QDi
     setWindowTitle("Export");
     setModal(true);
     setWindowModality(Qt::ApplicationModal);
-    setMinimumWidth(340); // so growing readout text never resizes the window
+    setMinimumWidth(340); // longer text must not resize the window
 
     auto* layout = new QVBoxLayout(this);
     stack_ = new QStackedWidget(this);
@@ -60,7 +60,7 @@ ExportProgressDialog::ExportProgressDialog(bool isCamera, QWidget* parent) : QDi
     blinkTimer_->setInterval(500);
     connect(blinkTimer_, &QTimer::timeout, this, [this] {
         blinkOn_ = !blinkOn_;
-        // Blink by colour: hiding the label would collapse the layout.
+        // Hiding the label would collapse the layout.
         recLabel_->setStyleSheet(blinkOn_
                                      ? "color: red; font-weight: bold; font-size: 16px;"
                                      : "color: rgba(255,0,0,40); font-weight: bold; font-size: 16px;");

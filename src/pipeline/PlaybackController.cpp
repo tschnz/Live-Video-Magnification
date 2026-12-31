@@ -22,8 +22,7 @@ PlaybackController::PlaybackController()
 
 PlaybackController::~PlaybackController() {
     teardownThreads();
-    // Unbind the renderer from the about-to-be-destroyed mailbox, independent of widget-vs-
-    // controller destruction order. Worker threads are already joined.
+    // The renderer may outlive the mailbox.
     if (renderer_) renderer_->bindMailbox(nullptr);
 }
 
@@ -39,14 +38,14 @@ bool PlaybackController::openFile(const std::string& path) {
         return std::make_unique<FileSource>(path, &queue_, &pool_, &instr_);
     };
     std::unique_ptr<ISource> source = factory();
-    if (!source->open()) return false; // bad path / unsupported codec
+    if (!source->open()) return false;
 
     teardownThreads();
     factory_ = std::move(factory);
     cameraSource_ = false;
-    playbackFps_ = 0.0; // follow the source's reported FPS until overridden
+    playbackFps_ = 0.0; // 0 = the source's reported rate
     startPipeline(std::move(source));
-    state_ = State::Stopped; // loaded and paused at the start; play() begins playback
+    state_ = State::Stopped;
     return true;
 }
 
@@ -67,7 +66,7 @@ bool PlaybackController::openCamera(int deviceIndex) {
     teardownThreads();
     factory_ = std::move(factory);
     cameraSource_ = true;
-    playbackFps_ = 0.0; // follow the source's reported FPS until overridden
+    playbackFps_ = 0.0; // 0 = the source's reported rate
     startPipeline(std::move(source));
     state_ = State::Stopped;
     return true;
@@ -95,14 +94,12 @@ void PlaybackController::installProcessors() {
          renderer_->preferredInputSpace() == MemSpace::Gpu)
             ? MemSpace::Gpu
             : MemSpace::Cpu;
-    // Same processor list the Exporter uses, so live preview and export can never diverge.
     chain_->setProcessors(buildProcessors(pipelineMode_), rendererSpace);
 }
 
 void PlaybackController::startPipeline(std::unique_ptr<ISource> source) {
-    // Re-arm shared infrastructure for a fresh run (threads must already be torn down).
     queue_.reset();
-    // Camera: Drop, so the grab loop never stalls. File: Block, so no frame is ever lost.
+    // A camera's grab loop must never stall, and a file must never lose a frame.
     queue_.setPolicy(cameraSource_ ? OverflowPolicy::Drop : OverflowPolicy::Block);
     pool_.reset();
     instr_.reset();
@@ -114,15 +111,15 @@ void PlaybackController::startPipeline(std::unique_ptr<ISource> source) {
     source_ = std::move(source);
     source_->setLoop(loop_);
 
-    // Seed the playback cadence before the thread starts so the first frame is paced correctly.
+    // Before start(), so the first frame is paced correctly.
     reportedFps_ = source_->reportedFps();
     source_->setPlaybackFps(playbackFps_ > 0.0 ? playbackFps_ : reportedFps_);
 
-    // magParams_.framerate is owned by the panel's Capture FPS and must survive a source rebuild.
+    // The Capture FPS set by the user must survive a source rebuild.
     if (magParams_.framerate <= 0.0) magParams_.framerate = reportedFps_ > 0.0 ? reportedFps_ : 30.0;
     config_.publish(composeConfig());
 
-    // Start the consumer before the producer so no frame waits on an unstarted chain.
+    // Consumer before producer, so no frame waits on a stopped chain.
     chain_->start();
     source_->start(); // begins paused
 }
@@ -132,7 +129,6 @@ bool PlaybackController::play() {
     if (!factory_) return true;
 
     if (source_ && !source_->finished()) {
-        // A file parked at its end: restart from the beginning on Play.
         if (source_->atEnd()) {
             source_->seekFrame(0);
             source_->play();
@@ -146,7 +142,7 @@ bool PlaybackController::play() {
         return true;
     }
 
-    // Fresh source needed: after Stop (threads torn down) or a dead live source.
+    // Stopped, or a live source that died.
     if (!rebuildPipeline()) return false;
     source_->play();
     state_ = State::Playing;
@@ -163,8 +159,7 @@ void PlaybackController::pause() {
 
 void PlaybackController::stop() {
     std::lock_guard<std::mutex> lg(mu_);
-    // Seekable source (file): stay loaded but rewind and pause, so the timeline stays scrubbable
-    // while stopped. Camera / finished sources are torn down; the next Play rebuilds from factory_.
+    // A file stays loaded, so the timeline can be scrubbed while stopped.
     if (source_ && !source_->finished() && source_->seekable()) {
         source_->pause();
         source_->seekFrame(0);
@@ -205,7 +200,7 @@ ProcessorConfig PlaybackController::composeConfig() const {
     cfg.grayscale = grayscale_;
     cfg.preprocess = preprocess_;
     cfg.magnification = magParams_;
-    // Original-only view: bypass magnification entirely -- its output isn't displayed.
+    // The original view does not show the output.
     if (!magnifyActive_) cfg.magnification.mode = MagnificationMode::None;
     return cfg;
 }
@@ -245,8 +240,8 @@ void PlaybackController::setDownscale(int divisor) {
 }
 
 void PlaybackController::setRoi(float x, float y, float w, float h) {
-    // (x,y,w,h) are normalized to the CURRENTLY displayed image, so compose onto an active ROI to
-    // keep it relative to the full source frame. New origin must use the OLD size.
+    // The rect is relative to the displayed image, which may already be cropped. The origin needs the
+    // old size.
     mutatePicture([&] {
         if (preprocess_.roiEnabled) {
             preprocess_.roiX += x * preprocess_.roiW;
@@ -284,21 +279,21 @@ bool PlaybackController::beginCameraRecording(std::shared_ptr<RecordingBuffer> b
     if ((!source_ || source_->finished()) && !rebuildPipeline()) return false;
     recordBuf_ = std::move(buffer);
     source_->setRecordTarget(recordBuf_, &mailbox_);
-    source_->play(); // make sure the camera is actually grabbing
+    source_->play();
     state_ = State::Playing;
     return true;
 }
 
 void PlaybackController::endCameraRecording() {
     std::lock_guard<std::mutex> lg(mu_);
-    // Order matters: reject late appends FIRST, then quiesce the producer, then detach the target.
+    // Order matters: reject late appends, then pause the producer, then detach the target.
     if (recordBuf_) recordBuf_->close();
     if (source_) {
         source_->pause();
         source_->clearRecordTarget();
     }
     state_ = State::Paused;
-    recordBuf_.reset(); // the caller still holds its own reference for takeFrames()
+    recordBuf_.reset(); // the caller holds its own reference
 }
 
 void PlaybackController::setPipelineMode(PipelineMode mode) {
@@ -369,8 +364,7 @@ bool PlaybackController::atEnd() {
 }
 
 void PlaybackController::teardownThreads() {
-    // Order matters for deadlock-freedom: unblock the queue and pool FIRST so a producer that
-    // is blocked on push()/acquire() (backpressure) can return before we join its thread.
+    // Unblock queue and pool before joining, or a producer blocked on push() or acquire() deadlocks.
     queue_.stop();
     pool_.stop();
 

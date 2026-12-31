@@ -2,7 +2,7 @@
 
 #include <QWidget>
 
-#include "processing/IProcessor.hpp" // MagnificationMode, MagnificationParams
+#include "processing/IProcessor.hpp"
 
 class QComboBox;
 class QDoubleSpinBox;
@@ -15,27 +15,24 @@ namespace livim {
 class SliderRow;
 class RangeSlider;
 
-// Magnification control cluster shared by the live processing panel and the export dialog: one
-// source of truth for the per-mode UI, the Nyquist clamp, and the UI<->algorithm unit conversions.
+// Shared by the processing panel and the export dialog.
 class MagnificationControls : public QWidget {
     Q_OBJECT
 public:
     explicit MagnificationControls(QWidget* parent = nullptr);
 
-    // Inverse of collectParams. Silent: emits nothing, and the mode combo is set without
-    // re-running the per-mode default writes.
+    // Emits nothing.
     void setParams(const MagnificationParams& params);
 
     MagnificationParams collectParams() const;
 
-    // Caps the Levels control to what the source resolution supports; re-emits.
+    // Limits the levels to what the frame size supports. Emits.
     void setMaxLevels(int maxLevels);
 
-    // Re-clamps the Hz cutoffs to the new Nyquist limit; re-emits.
+    // Limits the frequencies to Nyquist. Emits.
     void setCaptureFps(double fps);
 
-    // Hides the Chroma attenuation row on a single-channel pipeline. Structural only; emits nothing,
-    // since grayscale is not part of MagnificationParams.
+    // Hides the chroma attenuation, which has no effect on grayscale. Emits nothing.
     void setGrayscale(bool on);
 
 signals:
@@ -51,26 +48,26 @@ private:
     QComboBox*      magModeCombo_ = nullptr;
     SliderRow*      amplificationSlider_ = nullptr;
     SliderRow*      wavelengthSlider_ = nullptr;
-    RangeSlider*    freqSlider_ = nullptr; // dual-handle temporal band, Hz in every mode
+    RangeSlider*    freqSlider_ = nullptr;
     QLineEdit*      lowFreqEdit_ = nullptr;
     QLineEdit*      highFreqEdit_ = nullptr;
     QLabel*         lowBpmLabel_ = nullptr;
     QLabel*         highBpmLabel_ = nullptr;
     SliderRow*      chromSlider_ = nullptr;
     SliderRow*      levelsSlider_ = nullptr;
-    QDoubleSpinBox* captureFpsSpin_ = nullptr; // drives Nyquist and the temporal filters
+    QDoubleSpinBox* captureFpsSpin_ = nullptr;
     QPushButton*    resetButton_ = nullptr;
 
-    // Row containers; shown/hidden per mode so empty rows collapse.
+    // One row per parameter, hidden in modes that don't use it.
     QWidget* ampRow_ = nullptr;
     QWidget* wavelengthRow_ = nullptr;
     QWidget* freqRow_ = nullptr;
     QWidget* chromRow_ = nullptr;
     QWidget* levelsRow_ = nullptr;
 
-    bool updating_ = false;  // true while programmatically setting widgets (suppresses emits)
-    int  maxLevels_ = 0;     // 0 = unknown (no source yet)
-    bool grayscale_ = false; // single-channel pipeline -> hide Chroma attenuation
+    bool updating_ = false;  // suppresses signals while setting widgets
+    int  maxLevels_ = 0;     // 0 = unknown
+    bool grayscale_ = false;
 };
 
 } // namespace livim

@@ -5,8 +5,7 @@
 
 namespace livim {
 
-// Qt and OpenCV take paths as UTF-8, but std::filesystem::path reads a std::string in the ANSI code
-// page on Windows.
+// On Windows, std::filesystem::path reads a std::string in the ANSI code page. Qt and OpenCV use UTF-8.
 inline std::filesystem::path pathFromUtf8(const std::string& s) {
     return std::filesystem::path(std::u8string(s.begin(), s.end()));
 }

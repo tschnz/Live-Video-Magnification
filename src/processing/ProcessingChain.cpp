@@ -30,7 +30,7 @@ void ProcessingChain::start() {
 
 void ProcessingChain::stop() {
     stop_.store(true, std::memory_order_release);
-    if (in_) in_->stop(); // unblock a pop() that is waiting for the next frame
+    if (in_) in_->stop(); // unblocks pop()
     if (thread_.joinable()) thread_.join();
 }
 
@@ -51,14 +51,12 @@ void ProcessingChain::run() {
             FrameRef original;
             const FrameRef cur = runChainOnce(chain_, in, *cfg, original);
 
-            // Publish both in one object so the two panes are always the SAME frame.
             auto pair = std::make_shared<DisplayFrame>();
             pair->processed = cur;
             pair->original = original;
             out_->publish(std::move(pair));
         } catch (const std::exception&) {
-            // A stage threw: don't let it std::terminate the app. Reset the stateful stages (a
-            // mid-frame throw can leave temporal state half-updated) and publish the input frame.
+            // The throw may have left temporal state half updated. Show the unprocessed frame instead.
             if (instr_) instr_->onProcessingError();
             for (auto& p : chain_) p->reset();
             auto pair = std::make_shared<DisplayFrame>();
