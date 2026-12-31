@@ -445,6 +445,9 @@ void testProcessRoi(PipelineMode engine, bool grayscale, int downscale) {
               out->width == full.width && out->height == full.height,
           label + "the full picture stays");
 
+    check(processRoi(process, original) == roi, label + "the outline is on the ROI");
+    check(processRoi(crop, unused).empty(), label + "a crop has no outline");
+
     cv::Mat expected = cropped->cpu;
     if (expected.channels() == 1) cv::cvtColor(expected, expected, cv::COLOR_GRAY2BGR);
     check(cv::norm(out->cpu(roi), expected, cv::NORM_INF) == 0.0, label + "the ROI matches the crop");

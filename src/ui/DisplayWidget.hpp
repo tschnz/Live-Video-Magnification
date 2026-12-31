@@ -5,6 +5,7 @@
 #include <QOpenGLVertexArrayObject>
 #include <QOpenGLWidget>
 #include <QPoint>
+#include <QRect>
 #include <QRectF>
 
 #include "core/Frame.hpp"
@@ -77,8 +78,9 @@ private:
     };
 
     void uploadFrame(const Frame& f, Tex& tex);
-    // The region is in framebuffer pixels.
-    void drawTexture(const Tex& tex, int vx, int vy, int vw, int vh);
+    // The region is in framebuffer pixels. Returns the part the picture covers, with y pointing up.
+    QRect drawTexture(const Tex& tex, int vx, int vy, int vw, int vh);
+    void drawRoiOutline(const cv::Rect& roi, const Tex& tex, const QRect& picture);
 
     int layoutPanes(Pane panes[2]) const; // returns the number of panes
     QRectF letterboxRect(const QRectF& region) const;

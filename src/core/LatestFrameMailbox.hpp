@@ -13,6 +13,7 @@ namespace livim {
 struct DisplayFrame {
     FrameRef processed;
     FrameRef original;  // same geometry before magnification; may be null
+    cv::Rect processRoi; // in pixels, outlined in the view; empty = no outline
 };
 
 using DisplayFrameRef = std::shared_ptr<const DisplayFrame>;

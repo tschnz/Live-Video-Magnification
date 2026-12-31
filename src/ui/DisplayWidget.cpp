@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QColor>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #include <QOpenGLShaderProgram>
+#include <QPalette>
 #include <QRubberBand>
 #include <QShowEvent>
 #include <QTimer>
@@ -21,6 +23,8 @@
 
 namespace livim {
 namespace {
+
+constexpr double kRoiOutlineWidth = 2.0; // in device-independent pixels
 
 // v is flipped, so row 0 of a cv::Mat is at the top.
 constexpr float kQuad[] = {
@@ -188,8 +192,8 @@ void DisplayWidget::uploadFrame(const Frame& f, Tex& tex) {
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-void DisplayWidget::drawTexture(const Tex& tex, int vx, int vy, int vw, int vh) {
-    if (tex.w <= 0 || tex.h <= 0 || vw <= 0 || vh <= 0) return;
+QRect DisplayWidget::drawTexture(const Tex& tex, int vx, int vy, int vw, int vh) {
+    if (tex.w <= 0 || tex.h <= 0 || vw <= 0 || vh <= 0) return {};
 
     const float frameAR = static_cast<float>(tex.w) / static_cast<float>(tex.h);
     const float regionAR = static_cast<float>(vw) / static_cast<float>(vh);
@@ -201,7 +205,8 @@ void DisplayWidget::drawTexture(const Tex& tex, int vx, int vy, int vw, int vh) 
         w = vw;
         h = static_cast<int>(static_cast<float>(vw) / frameAR);
     }
-    glViewport(vx + (vw - w) / 2, vy + (vh - h) / 2, w, h);
+    const QRect picture(vx + (vw - w) / 2, vy + (vh - h) / 2, w, h);
+    glViewport(picture.x(), picture.y(), w, h);
 
     program_->bind();
     vao_.bind();
@@ -213,6 +218,35 @@ void DisplayWidget::drawTexture(const Tex& tex, int vx, int vy, int vw, int vh) 
     glBindTexture(GL_TEXTURE_2D, 0);
     vao_.release();
     program_->release();
+    return picture;
+}
+
+void DisplayWidget::drawRoiOutline(const cv::Rect& roi, const Tex& tex, const QRect& picture) {
+    const double sx = static_cast<double>(picture.width()) / tex.w;
+    const double sy = static_cast<double>(picture.height()) / tex.h;
+    const int left = picture.x() + static_cast<int>(std::lround(roi.x * sx));
+    const int right = picture.x() + static_cast<int>(std::lround((roi.x + roi.width) * sx));
+    const int bottom = picture.y() + static_cast<int>(std::lround((tex.h - roi.y - roi.height) * sy));
+    const int top = picture.y() + static_cast<int>(std::lround((tex.h - roi.y) * sy));
+
+    // Outside the region, unless it touches the edge of the picture.
+    const int line = std::max(1, static_cast<int>(std::lround(kRoiOutlineWidth * devicePixelRatioF())));
+    const QRect outer = QRect(left - line, bottom - line, right - left + 2 * line, top - bottom + 2 * line)
+                            .intersected(picture);
+
+    const QColor color = palette().color(QPalette::Highlight);
+    glClearColor(color.redF(), color.greenF(), color.blueF(), 1.f);
+    glEnable(GL_SCISSOR_TEST);
+    const auto fill = [this](int x, int y, int w, int h) {
+        glScissor(x, y, w, h);
+        glClear(GL_COLOR_BUFFER_BIT);
+    };
+    fill(outer.x(), outer.y(), outer.width(), line);
+    fill(outer.x(), outer.y() + outer.height() - line, outer.width(), line);
+    fill(outer.x(), outer.y(), line, outer.height());
+    fill(outer.x() + outer.width() - line, outer.y(), line, outer.height());
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0.f, 0.f, 0.f, 1.f);
 }
 
 int DisplayWidget::layoutPanes(Pane panes[2]) const {
@@ -289,7 +323,9 @@ void DisplayWidget::paintGL() {
         const int vw = static_cast<int>(std::lround(r.width() * dpr));
         const int vh = static_cast<int>(std::lround(r.height() * dpr));
         const int vy = static_cast<int>(std::lround(fbH - (r.y() + r.height()) * dpr)); // GL's y axis points up
-        drawTexture(t, vx, vy, vw, vh);
+        const QRect picture = drawTexture(t, vx, vy, vw, vh);
+        if (!panes[i].showsOriginal && shown_ && !shown_->processRoi.empty() && !picture.isEmpty())
+            drawRoiOutline(shown_->processRoi, t, picture);
     }
 
     // Moving the labels on every frame would be slow.

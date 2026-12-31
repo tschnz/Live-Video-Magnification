@@ -263,6 +263,7 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
                 auto df = std::make_shared<DisplayFrame>();
                 df->processed = cur;
                 df->original = original;
+                df->processRoi = processRoi(cfg, original);
                 preview_->publish(std::move(df));
             }
 

@@ -67,19 +67,24 @@ std::vector<std::unique_ptr<IProcessor>> insertSpaceBoundaries(
     return built;
 }
 
+cv::Rect processRoi(const ProcessorConfig& cfg, const FrameRef& original) {
+    if (cfg.preprocess.roiMode != RoiMode::Process || original->space != MemSpace::Cpu ||
+        original->cpu.empty())
+        return {};
+    return roiRect(cfg.preprocess, original->cpu.size());
+}
+
 FrameRef runChainOnce(const std::vector<std::unique_ptr<IProcessor>>& chain, const FrameRef& in,
                       const ProcessorConfig& cfg, FrameRef& original) {
     original = chain.empty() ? in : chain.front()->process(in, cfg);
 
-    const bool processRoi = cfg.preprocess.roiMode == RoiMode::Process &&
-                            original->space == MemSpace::Cpu && !original->cpu.empty();
-    const cv::Rect roi = processRoi ? roiRect(cfg.preprocess, original->cpu.size()) : cv::Rect();
-    const FrameRef source = processRoi ? cutOut(original, roi) : original;
+    const cv::Rect roi = processRoi(cfg, original);
+    const FrameRef source = roi.empty() ? original : cutOut(original, roi);
 
     FrameRef cur = source;
     for (std::size_t i = 1; i < chain.size(); ++i) cur = chain[i]->process(cur, cfg);
 
-    if (!processRoi) return cur;
+    if (roi.empty()) return cur;
     if (cur == source) return original;
     if (cur->space == MemSpace::Gpu) cur = WgpuDownloadStage().process(cur, cfg);
     return pasteInto(original, cur, roi);

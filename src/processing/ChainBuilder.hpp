@@ -17,6 +17,9 @@ std::vector<std::unique_ptr<IProcessor>> buildProcessors(PipelineMode mode);
 std::vector<std::unique_ptr<IProcessor>> insertSpaceBoundaries(
     std::vector<std::unique_ptr<IProcessor>> procs, MemSpace rendererSpace);
 
+// The processed region in RoiMode::Process, otherwise empty.
+cv::Rect processRoi(const ProcessorConfig& cfg, const FrameRef& original);
+
 // Sets `original` to the output of the first stage, which is the frame before magnification.
 // In RoiMode::Process the other stages only see the ROI, and the result is a Cpu frame.
 FrameRef runChainOnce(const std::vector<std::unique_ptr<IProcessor>>& chain, const FrameRef& in,

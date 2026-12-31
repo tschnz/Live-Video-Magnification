@@ -58,6 +58,7 @@ void ProcessingChain::run() {
             auto pair = std::make_shared<DisplayFrame>();
             pair->processed = cur;
             pair->original = original;
+            pair->processRoi = processRoi(*cfg, original);
             out_->publish(std::move(pair));
         } catch (const std::exception& e) {
             if (loggedError != e.what()) {
