@@ -46,6 +46,16 @@ int main() {
     testRoundTrip(MagnificationMode::Color, "color");
 
     {
+        long long mismatches = 0;
+        for (int chroma = 0; chroma <= 100; ++chroma) {
+            MagUiValues ui = defaultsFor(MagnificationMode::Laplace);
+            ui.chroma = chroma;
+            mismatches += toUi(toParams(ui)).chroma != chroma;
+        }
+        checkEq(mismatches, 0, "every chroma percentage round-trips");
+    }
+
+    {
         const double pairs[][2] = {{0.5, 30.0}, {1.0, 30.0}, {2.5, 30.0}, {1.43, 59.94}, {7.0, 240.0}};
         for (const auto& pr : pairs) {
             const double hz = pr[0], fps = pr[1];

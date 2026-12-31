@@ -106,7 +106,7 @@ inline MagUiValues toUi(const MagnificationParams& p) {
     MagUiValues v;
     // None is an internal bypass, never a UI choice -> show as Laplace.
     v.mode = p.mode == MagnificationMode::None ? MagnificationMode::Laplace : p.mode;
-    v.amplification = static_cast<int>(p.amplification);
+    v.amplification = static_cast<int>(std::lround(p.amplification));
     v.levels = p.levels;
     v.captureFps = p.framerate;
     switch (v.mode) {
@@ -118,7 +118,7 @@ inline MagUiValues toUi(const MagnificationParams& p) {
         v.wavelength = p.coWavelength / 10.0;
         v.low = motionBlendToHz(p.coLow, p.framerate);  // blend coefficient -> Hz
         v.high = motionBlendToHz(p.coHigh, p.framerate);
-        v.chroma = static_cast<int>(p.chromAttenuation * 100.0);
+        v.chroma = static_cast<int>(std::lround(p.chromAttenuation * 100.0));
         break;
     case MagnificationMode::Phase:
         v.wavelength = 100.0 - p.coWavelength;

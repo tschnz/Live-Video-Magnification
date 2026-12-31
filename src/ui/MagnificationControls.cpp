@@ -111,7 +111,7 @@ void MagnificationControls::buildUi() {
     magModeCombo_->addItem("Motion (Phase)");
     magModeCombo_->addItem("Color");
     magModeCombo_->setToolTip("Eulerian magnification algorithm. To turn magnification off, set the "
-                              "top view selector to \"Show Original\".");
+                              "top view selector to \"Original\".");
 
     captureFpsSpin_ = new QDoubleSpinBox(this);
     captureFpsSpin_->setObjectName("valueReadout");
@@ -247,8 +247,10 @@ void MagnificationControls::buildUi() {
 // Ranges, suffixes, row visibility, Nyquist clamp and Levels cap only. Writes no values and emits
 // nothing; the caller must hold updating_ true.
 void MagnificationControls::configureModeUi(MagnificationMode mode) {
+    // With one level the motion modes have no band to magnify.
     const int levelCap = maxLevels_ > 0 ? maxLevels_ : 8;
-    levelsSlider_->setRange(1.0, static_cast<double>(levelCap));
+    const int minLevels = mode == MagnificationMode::Color ? 1 : std::min(2, levelCap);
+    levelsSlider_->setRange(static_cast<double>(minLevels), static_cast<double>(levelCap));
     levelsSlider_->setSingleStep(1.0);
     levelsSlider_->setDecimals(0);
 
@@ -358,21 +360,20 @@ void MagnificationControls::refreshFreqReadouts() {
 MagnificationParams MagnificationControls::collectParams() const {
     MagUiValues v;
     v.mode = static_cast<MagnificationMode>(magModeCombo_->currentIndex());
-    v.amplification = static_cast<int>(amplificationSlider_->value());
+    v.amplification = static_cast<int>(std::lround(amplificationSlider_->value()));
     v.wavelength = wavelengthSlider_->value();
     v.low = freqSlider_->lowValue();
     v.high = freqSlider_->highValue();
-    v.chroma = static_cast<int>(chromSlider_->value());
-    v.levels = static_cast<int>(levelsSlider_->value());
+    v.chroma = static_cast<int>(std::lround(chromSlider_->value()));
+    v.levels = static_cast<int>(std::lround(levelsSlider_->value()));
     v.captureFps = captureFpsSpin_->value();
     return toParams(v);
 }
 
 void MagnificationControls::setMaxLevels(int maxLevels) {
     maxLevels_ = maxLevels;
-    const int cap = maxLevels > 0 ? maxLevels : 8;
     updating_ = true;
-    levelsSlider_->setRange(1.0, static_cast<double>(cap)); // SliderRow clamps the current value
+    configureModeUi(static_cast<MagnificationMode>(magModeCombo_->currentIndex()));
     updating_ = false;
     // Re-emit so the processor gets the possibly clamped level count.
     emit magnificationChanged(collectParams());
