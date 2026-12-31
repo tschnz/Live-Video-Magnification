@@ -1,7 +1,5 @@
 #pragma once
 
-#include <cstdint>
-
 #include <QOpenGLBuffer>
 #include <QOpenGLFunctions_3_3_Core>
 #include <QOpenGLVertexArrayObject>
@@ -11,6 +9,7 @@
 
 #include "core/Frame.hpp"
 #include "core/IVideoRenderer.hpp"
+#include "core/LatestFrameMailbox.hpp"
 
 class QTimer;
 class QOpenGLShaderProgram;
@@ -20,7 +19,6 @@ class QLabel;
 
 namespace livim {
 
-class LatestFrameMailbox;
 class Instrumentation;
 
 // Presents the latest {original, processed} pair pulled from the mailbox on a timer.
@@ -97,8 +95,7 @@ private:
     Tex texProc_;
     Tex texOrig_; // pre-magnification frame
 
-    static constexpr std::uint64_t kNoSeq = ~0ull;
-    std::uint64_t lastSeq_ = kNoSeq; // display-skip accounting, keyed on the processed frame
+    DisplayFrameRef shown_; // what the textures hold; null forces an upload
 
     ViewMode viewMode_ = ViewMode::Processed;
 

@@ -257,6 +257,11 @@ void ExportSettingsDialog::accept() {
                              QString("Cannot write to the folder:\n%1").arg(dir.absolutePath()));
         return;
     }
+    if (!seed_.sourcePath.isEmpty() && fi == QFileInfo(seed_.sourcePath)) {
+        QMessageBox::warning(this, "Invalid output file",
+                             "This is the video being exported. Choose another name.");
+        return;
+    }
     if (fi.exists() &&
         QMessageBox::question(this, "Overwrite file?",
                               QString("%1 already exists. Overwrite it?").arg(fi.fileName()),

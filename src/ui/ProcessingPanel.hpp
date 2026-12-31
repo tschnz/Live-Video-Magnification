@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QString>
 #include <QWidget>
 
 #include "processing/IProcessor.hpp" // MagnificationMode, MagnificationParams
@@ -21,6 +22,8 @@ class ProcessingPanel : public QWidget {
 public:
     explicit ProcessingPanel(QWidget* parent = nullptr);
 
+    // Locks the engine to the CPU without re-emitting.
+    void setGpuUnavailable(const QString& reason);
     // Disabled for an already single-channel source.
     void setGrayscaleAvailable(bool available);
 

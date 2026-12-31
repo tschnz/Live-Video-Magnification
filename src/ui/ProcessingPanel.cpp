@@ -51,10 +51,7 @@ ProcessingPanel::ProcessingPanel(QWidget* parent) : QWidget(parent) {
     pipelineSeg_->addSegment("CPU");
     pipelineSeg_->addSegment("GPU");
     if (const char* why = gpuUnavailableReason()) {
-        pipelineSeg_->setCurrentIndex(0);
-        pipelineSeg_->setEnabled(false);
-        pipelineSeg_->setToolTip(
-            QString("GPU unavailable: %1.").arg(why));
+        setGpuUnavailable(why);
     } else {
         pipelineSeg_->setCurrentIndex(1);
         pipelineSeg_->setToolTip("Run the magnification on the CPU or the GPU.");
@@ -140,6 +137,13 @@ void ProcessingPanel::refreshIcons() {
 void ProcessingPanel::changeEvent(QEvent* event) {
     QWidget::changeEvent(event);
     if (event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange) refreshIcons();
+}
+
+void ProcessingPanel::setGpuUnavailable(const QString& reason) {
+    const QSignalBlocker block(*pipelineSeg_);
+    pipelineSeg_->setCurrentIndex(0);
+    pipelineSeg_->setEnabled(false);
+    pipelineSeg_->setToolTip(QString("GPU unavailable: %1.").arg(reason));
 }
 
 void ProcessingPanel::setGrayscaleAvailable(bool available) {

@@ -54,6 +54,9 @@ private slots:
 
 private:
     void showControls(SourceControlsView* view);
+    void closeSourceUi();
+    void play();
+    void checkDevices(); // reports a lost camera or GPU
     void resetRoi();
     void updatePlayPauseButton();
     void syncFpsControls();
@@ -103,6 +106,7 @@ private:
     QPushButton* inspectorToggleBtn_ = nullptr;
     QPushButton* exportButton_ = nullptr;
     bool         sourceOpen_ = false;
+    bool         cameraLostShown_ = false;
     SourceKind   sourceKind_ = SourceKind::File;
     QString      currentFilePath_;         // so the exporter can re-decode the file
 

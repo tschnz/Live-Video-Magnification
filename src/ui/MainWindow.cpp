@@ -263,7 +263,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     });
     connect(timeline_, &TimelineView::scrubFinished, this, [this] {
         scrubActive_ = false;
-        if (scrubResume_) controller_.play();
+        if (scrubResume_) play();
         scrubResume_ = false;
         updatePlayPauseButton();
     });
@@ -315,6 +315,43 @@ void MainWindow::showControls(SourceControlsView* view) {
     processingPanel_->setMaxLevels(controller_.maxPyramidLevels());
 
     updatePlayPauseButton();
+}
+
+void MainWindow::closeSourceUi() {
+    sourceOpen_ = false;
+    currentFilePath_.clear();
+    activeControls_ = nullptr;
+    controlsStack_->setCurrentIndex(0);
+    timeline_->setVisible(false);
+    loopControls_->setVisible(false);
+    exportButton_->setEnabled(false);
+    resetRoi();
+}
+
+void MainWindow::play() {
+    QString notice;
+    if (!controller_.play())
+        notice = sourceKind_ == SourceKind::Camera
+                     ? QStringLiteral("Camera not found. Reconnect it and press Play.")
+                     : QStringLiteral("File not found. Open it again.");
+    statusStrip_->setNotice(notice);
+    cameraLostShown_ = false;
+    updatePlayPauseButton();
+}
+
+void MainWindow::checkDevices() {
+    if (controller_.pipelineMode() == PipelineMode::Gpu) {
+        if (const char* why = gpuUnavailableReason()) {
+            controller_.setPipelineMode(PipelineMode::Cpu);
+            processingPanel_->setGpuUnavailable(why);
+            statusStrip_->setNotice("The GPU stopped working. Running on the CPU.");
+        }
+    }
+    const bool lost = controller_.cameraLost();
+    if (lost != cameraLostShown_)
+        statusStrip_->setNotice(lost ? "The camera stopped sending frames. Press Play to reconnect."
+                                     : QString());
+    cameraLostShown_ = lost;
 }
 
 void MainWindow::syncFpsControls() {
@@ -390,7 +427,7 @@ void MainWindow::applyFullscreenUi(bool on) {
     // showControls() set on timeline_/loopControls_ survives untouched.
     const bool keepTransport = sourceOpen_ && sourceKind_ == SourceKind::File;
     topBar_->setVisible(!on);
-    processingPanel_->setVisible(!on);
+    processingPanel_->setVisible(!on && inspectorToggleBtn_->isChecked());
     statusStrip_->setVisible(!on);
     transportBar_->setVisible(!on || keepTransport);
 }
@@ -453,7 +490,8 @@ void MainWindow::onOpenFile() {
 
     if (!controller_.openFile(path.toStdString())) {
         QMessageBox::warning(this, "Open failed",
-                             "Could not open the video file. Is the codec supported by ffmpeg?");
+                             QString("Could not decode \"%1\". Convert it to H.264 and try again.")
+                                 .arg(QFileInfo(path).fileName()));
         return;
     }
     currentFilePath_ = path;
@@ -461,7 +499,7 @@ void MainWindow::onOpenFile() {
     sourceOpen_ = true;
     resetRoi(); // a new source has a new frame geometry
     exportButton_->setEnabled(true);
-    controller_.play();
+    play();
     showControls(fileControls_);
 }
 
@@ -476,6 +514,7 @@ void MainWindow::onOpenCamera() {
     if (!controller_.openCamera(index)) {
         QMessageBox::warning(this, "Open failed",
                              QString("Could not open camera \"%1\".").arg(dlg.selectedDeviceName()));
+        if (!controller_.hasSource()) closeSourceUi();
         return;
     }
     currentFilePath_.clear();
@@ -483,13 +522,13 @@ void MainWindow::onOpenCamera() {
     sourceOpen_ = true;
     resetRoi(); // a new source has a new frame geometry
     exportButton_->setEnabled(true);
-    controller_.play();
+    play();
     showControls(cameraControls_);
 }
 
 void MainWindow::onPlayPause() {
     if (controller_.isPlaying()) controller_.pause();
-    else controller_.play();
+    else play();
     updatePlayPauseButton();
 }
 
@@ -520,6 +559,7 @@ void MainWindow::refreshStats() {
 
     // Reflect state changes that happen without a click (e.g. a file reaching its end).
     updatePlayPauseButton();
+    checkDevices();
 }
 
 void MainWindow::onExport() {
@@ -538,6 +578,7 @@ void MainWindow::onExport() {
     seed.frameCount = static_cast<int>(controller_.frameCount());
     seed.inFrame = static_cast<int>(timeline_->inFrame());
     seed.outFrame = static_cast<int>(timeline_->outFrame());
+    seed.sourcePath = currentFilePath_;
     seed.suggestedBaseName = isCamera ? QStringLiteral("camera")
                                       : QFileInfo(currentFilePath_).completeBaseName();
 
@@ -546,6 +587,16 @@ void MainWindow::onExport() {
     exportRequest_ = dlg.request();
 
     setExportUiActive(true);
+    if (isCamera) {
+        // Record raw frames losslessly into a buffer; process them after Stop Recording.
+        recBuf_ = std::make_shared<RecordingBuffer>(kRecordingCapBytes);
+        if (!controller_.beginCameraRecording(recBuf_)) {
+            recBuf_.reset();
+            setExportUiActive(false);
+            QMessageBox::warning(this, "Export failed", "Camera not found. Reconnect it and try again.");
+            return;
+        }
+    }
     exportActive_ = true;
 
     exportProgress_ = new ExportProgressDialog(isCamera, this);
@@ -554,11 +605,8 @@ void MainWindow::onExport() {
             &MainWindow::onStopRecording);
 
     if (isCamera) {
-        // Record raw frames losslessly into a buffer; process them after Stop Recording.
         recordingPhase_ = true;
-        recBuf_ = std::make_shared<RecordingBuffer>(kRecordingCapBytes);
         recElapsed_.start();
-        controller_.beginCameraRecording(recBuf_);
     } else {
         // Halt live playback; the exporter opens its own capture.
         recordingPhase_ = false;
@@ -583,6 +631,8 @@ void MainWindow::setExportUiActive(bool active) {
     if (!active && exportResume_) {
         controller_.play();
         exportResume_ = false;
+    } else if (!active) {
+        controller_.refresh(); // the view still shows the last exported frame
     }
     updatePlayPauseButton();
 }
@@ -602,6 +652,11 @@ void MainWindow::onStopRecording() {
     controller_.endCameraRecording(); // must quiesce the camera before taking the frames
 
     std::deque<cv::Mat> frames = recBuf_->takeFrames();
+    if (frames.empty()) {
+        finishExport();
+        QMessageBox::warning(this, "Export failed", "The camera sent no frames.");
+        return;
+    }
     if (exportProgress_) exportProgress_->showProcessingPhase();
     exporter_.start(std::make_unique<BufferExportFrameSource>(std::move(frames)), exportRequest_,
                     controller_.mailbox());
@@ -633,6 +688,8 @@ void MainWindow::pollExport() {
                 this, "Recording limit reached",
                 QString("Recording stopped at the %1 GB memory limit. Processing the frames captured "
                         "so far.").arg(capGb, 0, 'f', 1));
+        } else if (controller_.cameraLost()) {
+            onStopRecording();
         }
         return;
     }

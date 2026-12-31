@@ -26,6 +26,9 @@ public:
     // Silent: does not emit playbackFpsChanged. No-op for a non-positive rate.
     void setPlaybackFps(double fps);
 
+    // Stays until replaced; an empty text hides it.
+    void setNotice(const QString& text);
+
 signals:
     void playbackFpsChanged(double fps);
 
@@ -50,6 +53,7 @@ private:
     QLabel*         slash_ = nullptr;
 
     QLabel* hint_ = nullptr; // hidden unless the pipeline is strained
+    QLabel* notice_ = nullptr;
 };
 
 } // namespace livim

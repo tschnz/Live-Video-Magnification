@@ -11,7 +11,6 @@
 
 #include "core/GpuSupport.hpp"
 #include "core/Instrumentation.hpp"
-#include "core/LatestFrameMailbox.hpp"
 #include "processing/wgpu/WgpuContext.hpp"
 #include "processing/wgpu/WgpuOps.hpp"
 
@@ -59,7 +58,10 @@ void main() {
 DisplayWidget::DisplayWidget(QWidget* parent) : QOpenGLWidget(parent) {
     presentTimer_ = new QTimer(this);
     presentTimer_->setInterval(8); // ~120 Hz poll; vsync caps actual present rate
-    connect(presentTimer_, &QTimer::timeout, this, [this] { update(); });
+    connect(presentTimer_, &QTimer::timeout, this, [this] {
+        const DisplayFrameRef latest = mailbox_ ? mailbox_->latest() : nullptr;
+        if (latest && latest != shown_) update();
+    });
 
     // Mouse-transparent so ROI drags pass through to the widget.
     for (QLabel*& lbl : paneLabel_) {
@@ -141,7 +143,7 @@ void DisplayWidget::uploadFrame(const Frame& f, Tex& tex) {
     const cv::Mat* src = &f.cpu;
     if (f.space == MemSpace::Gpu) {
         WgpuContext* ctx = WgpuContext::instance();
-        if (!ctx || !f.wgpu || f.wgpu->empty() || !wgpuDownload(*ctx, *f.wgpu, tex.scratch))
+        if (!ctx || ctx->broken() || !f.wgpu || f.wgpu->empty() || !wgpuDownload(*ctx, *f.wgpu, tex.scratch))
             return;
         src = &tex.scratch;
     }
@@ -237,21 +239,18 @@ void DisplayWidget::paintGL() {
     };
 
     const DisplayFrameRef df = mailbox_ ? mailbox_->latest() : nullptr;
-    if (df && presentable(df->processed)) {
+    if (df && df != shown_ && presentable(df->processed)) {
         const Frame& proc = *df->processed;
-        // Both frames are published together; one seq check keeps the panes in lockstep.
-        if (proc.seq != lastSeq_) {
-            const bool needProc = (viewMode_ != ViewMode::Original);
-            const bool needOrig = (viewMode_ != ViewMode::Processed);
-            if (needProc) uploadFrame(proc, texProc_);
-            if (needOrig && presentable(df->original)) uploadFrame(*df->original, texOrig_);
-            if (instr_) {
-                if (lastSeq_ != kNoSeq && proc.seq > lastSeq_ + 1)
-                    instr_->addDisplaySkipped(proc.seq - lastSeq_ - 1);
-                instr_->onDisplayed();
-            }
-            lastSeq_ = proc.seq;
+        const bool needProc = (viewMode_ != ViewMode::Original);
+        const bool needOrig = (viewMode_ != ViewMode::Processed);
+        if (needProc) uploadFrame(proc, texProc_);
+        if (needOrig && presentable(df->original)) uploadFrame(*df->original, texOrig_);
+        if (instr_) {
+            if (shown_ && proc.seq > shown_->processed->seq + 1)
+                instr_->addDisplaySkipped(proc.seq - shown_->processed->seq - 1);
+            instr_->onDisplayed();
         }
+        shown_ = df;
     }
 
     Pane panes[2];
@@ -307,7 +306,7 @@ void DisplayWidget::setViewMode(ViewMode mode) {
     if (viewMode_ == mode) return;
     viewMode_ = mode;
     // Force a re-upload on the next paint so switching works while paused.
-    lastSeq_ = kNoSeq;
+    shown_.reset();
     update();
 }
 

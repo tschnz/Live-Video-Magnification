@@ -34,6 +34,7 @@ public:
         int                 frameCount = 0;    // total frames (for the Start/End ranges)
         int                 inFrame = 0;       // timeline in-point
         int                 outFrame = -1;     // timeline out-point; -1 = end
+        QString             sourcePath;        // must not be overwritten; empty for a camera
         QString             suggestedBaseName; // filename stem, no extension
     };
 
