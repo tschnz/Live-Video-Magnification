@@ -92,9 +92,14 @@ public:
     // For the current frame size, 0 if there is none.
     int maxPyramidLevels();
 
-    // Divisor 1, 2, 4 or 8 per dimension. The ROI is normalized to the displayed image.
+    // Divisor 1, 2, 4 or 8 per dimension.
     void setDownscale(int divisor);
-    void setRoi(float x, float y, float w, float h);
+
+    // Replaces the ROI. The rect is normalized to the displayed image, so inside a crop it refines it.
+    void setRoi(RoiMode mode, float x, float y, float w, float h);
+
+    // Keeps the region. No effect without an ROI.
+    void setRoiMode(RoiMode mode);
     void clearRoi();
 
     PreprocessParams preprocess();

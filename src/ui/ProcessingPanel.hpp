@@ -32,15 +32,18 @@ public:
 
     void setRoiActive(bool active);
 
-    // Emits nothing.
-    void setRoiSelecting(bool selecting);
+    // What a drag on the video does. None if neither ROI button is on.
+    RoiMode roiTool() const;
+
+    // Turns both ROI buttons off. Emits nothing.
+    void clearRoiTool();
 
 signals:
     void pipelineModeChanged(PipelineMode mode);
     void grayscaleToggled(bool enabled);
     void magnificationChanged(MagnificationParams params);
     void downscaleChanged(int divisor); // 1 / 2 / 4 / 8
-    void roiSelectModeChanged(bool selecting);
+    void roiToolChanged(RoiMode tool);
     void roiResetRequested();
 
 protected:
@@ -48,11 +51,13 @@ protected:
 
 private:
     void refreshIcons();
+    void onRoiToolToggled(QPushButton* other, bool on);
 
     SegmentedControl* pipelineSeg_ = nullptr;
     ToggleSwitch*     grayscaleSwitch_ = nullptr;
     SegmentedControl* resolutionSeg_ = nullptr;
-    QPushButton*      roiSelectButton_ = nullptr;
+    QPushButton*      cropRoiButton_ = nullptr;
+    QPushButton*      processRoiButton_ = nullptr;
     QPushButton*      roiResetButton_ = nullptr;
 
     QGroupBox*             magGroup_ = nullptr;

@@ -111,11 +111,13 @@ ExportSettingsDialog::ExportSettingsDialog(const Seed& seed, QWidget* parent)
     layout->addWidget(labeledRow("Resolution", resolutionSeg_, this));
 
     useRoiSwitch_ = new ToggleSwitch(this);
-    useRoiSwitch_->setChecked(seed.preprocess.roiEnabled);
-    useRoiSwitch_->setEnabled(seed.preprocess.roiEnabled);
-    useRoiSwitch_->setToolTip(seed.preprocess.roiEnabled
-                                  ? "Export only the selected region of interest; off exports the full frame."
-                                  : "No region of interest is set — the full frame is exported.");
+    const RoiMode roiMode = seed.preprocess.roiMode;
+    useRoiSwitch_->setChecked(roiMode != RoiMode::None);
+    useRoiSwitch_->setEnabled(roiMode != RoiMode::None);
+    useRoiSwitch_->setToolTip(
+        roiMode == RoiMode::Crop      ? "Export only the cropped region. Off exports the full frame."
+        : roiMode == RoiMode::Process ? "Magnify only the selected region. Off magnifies the full frame."
+                                      : "No region of interest is set.");
     layout->addWidget(labeledRow("Use current ROI", useRoiSwitch_, this));
 
     grayscaleSwitch_ = new ToggleSwitch(this);
@@ -270,7 +272,7 @@ void ExportSettingsDialog::accept() {
     r.pipeline = pipelineSeg_->currentIndex() == 1 ? PipelineMode::Gpu : PipelineMode::Cpu;
     r.config.grayscale = grayscaleSwitch_->isChecked();
     r.config.preprocess = seed_.preprocess;
-    r.config.preprocess.roiEnabled = useRoiSwitch_->isChecked();
+    if (!useRoiSwitch_->isChecked()) r.config.preprocess.roiMode = RoiMode::None;
     r.config.preprocess.downscale = kDivisors[std::clamp(resolutionSeg_->currentIndex(), 0, 3)];
     r.config.magnification = magControls_->collectParams();
     r.fileFps = fileFpsSpin_->value();

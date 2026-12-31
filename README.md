@@ -63,6 +63,14 @@ The settings panel holds the engine, resolution, ROI, grayscale and the magnific
 
 Reset restores the defaults of the current mode.
 
+To pick a region of interest, turn on one of the two buttons and drag a rectangle on the video:
+
+- **Crop ROI** shows and magnifies only the region. Drag again to zoom in further.
+- **Process ROI** keeps the full picture and magnifies only the region. Drag again to replace it.
+
+There is one region at a time. Switching between the buttons keeps it. The reset button next to them
+removes it.
+
 For high-speed footage that plays back slowly, set **Capture FPS** to the real recording rate (e.g.
 1000). Otherwise the frequency band is wrong. It does not change the playback speed.
 

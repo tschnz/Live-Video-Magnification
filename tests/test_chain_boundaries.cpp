@@ -5,10 +5,13 @@
 #include <vector>
 
 #include <opencv2/core.hpp>
+#include <opencv2/imgproc.hpp>
 
 #include "core/Frame.hpp"
+#include "core/GpuSupport.hpp"
 #include "processing/ChainBuilder.hpp"
 #include "processing/IProcessor.hpp"
+#include "processing/MagnificationParamsUi.hpp"
 #include "processing/magnification/MagnifyCore.hpp"
 
 using namespace livim;
@@ -260,19 +263,19 @@ void testTrackerPreprocessRoiChange() {
     ProcessorConfig cfg;
     cfg.magnification.mode = MagnificationMode::Laplace;
     cfg.magnification.levels = 4;
-    cfg.preprocess.roiEnabled = false;
+    cfg.preprocess.roiMode = RoiMode::None;
 
     tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
-    check(!tracker.preprocess.roiEnabled, "StructuralTracker: ROI initially disabled");
+    check(tracker.preprocess.roiMode == RoiMode::None, "StructuralTracker: ROI initially disabled");
 
-    cfg.preprocess.roiEnabled = true;
+    cfg.preprocess.roiMode = RoiMode::Crop;
     cfg.preprocess.roiX = 0.1f;
     cfg.preprocess.roiY = 0.1f;
     cfg.preprocess.roiW = 0.8f;
     cfg.preprocess.roiH = 0.8f;
     bool changed = tracker.update(cfg, 4, 1, cv::Size(320, 240), 0);
     check(changed, "StructuralTracker: ROI disable -> enable -> true");
-    check(tracker.preprocess.roiEnabled, "StructuralTracker: ROI enabled after change");
+    check(tracker.preprocess.roiMode == RoiMode::Crop, "StructuralTracker: ROI enabled after change");
 }
 
 void testTrackerColorFramerateChange() {
@@ -398,6 +401,70 @@ void testTrackerUpdateAfterDisableToColor() {
     check(tracker.mode == MagnificationMode::Color, "StructuralTracker.update after disable: mode = Color");
 }
 
+FrameRef movingFrame(int index) {
+    auto f = std::make_shared<Frame>();
+    f->seq = static_cast<std::uint64_t>(index);
+    f->width = 320;
+    f->height = 240;
+    f->cpu.create(240, 320, CV_8UC3);
+    const double shift = 2.0 * std::sin(index * 0.6);
+    for (int y = 0; y < 240; ++y)
+        for (int x = 0; x < 320; ++x) {
+            const double v = 128.0 + 60.0 * std::sin((x + shift) * 0.1) * std::cos(y * 0.08);
+            f->cpu.at<cv::Vec3b>(y, x) = {cv::saturate_cast<uchar>(v), cv::saturate_cast<uchar>(v * 0.7),
+                                          cv::saturate_cast<uchar>(v * 0.5 + 60.0)};
+        }
+    return f;
+}
+
+void testProcessRoi(PipelineMode engine, bool grayscale, int downscale) {
+    const std::string label = std::string(engine == PipelineMode::Gpu ? "GPU" : "CPU") +
+                              (grayscale ? ", gray" : ", color") + ", 1/" + std::to_string(downscale) + ": ";
+    ProcessorConfig process;
+    process.grayscale = grayscale;
+    process.magnification = toParams(defaultsFor(MagnificationMode::Phase));
+    process.preprocess = {downscale, RoiMode::Process, 0.25f, 0.25f, 0.5f, 0.5f};
+    ProcessorConfig crop = process;
+    crop.preprocess.roiMode = RoiMode::Crop;
+
+    // As in the live view, which takes Gpu frames from the GPU engine.
+    const MemSpace space = engine == PipelineMode::Gpu ? MemSpace::Gpu : MemSpace::Cpu;
+    const auto processChain = insertSpaceBoundaries(buildProcessors(engine), space);
+    const auto cropChain = insertSpaceBoundaries(buildProcessors(engine), MemSpace::Cpu);
+
+    FrameRef out, original, cropped, unused;
+    for (int i = 0; i < 20; ++i) {
+        const FrameRef in = movingFrame(i);
+        out = runChainOnce(processChain, in, process, original);
+        cropped = runChainOnce(cropChain, in, crop, unused);
+    }
+
+    const cv::Size full(320 / downscale, 240 / downscale);
+    const cv::Rect roi(full.width / 4, full.height / 4, full.width / 2, full.height / 2);
+    check(out->space == MemSpace::Cpu && out->cpu.size() == full && original->cpu.size() == full &&
+              out->width == full.width && out->height == full.height,
+          label + "the full picture stays");
+
+    cv::Mat expected = cropped->cpu;
+    if (expected.channels() == 1) cv::cvtColor(expected, expected, cv::COLOR_GRAY2BGR);
+    check(cv::norm(out->cpu(roi), expected, cv::NORM_INF) == 0.0, label + "the ROI matches the crop");
+    check(cv::norm(out->cpu(roi), original->cpu(roi), cv::NORM_INF) > 5.0, label + "the ROI is magnified");
+
+    cv::Mat outside = out->cpu.clone();
+    original->cpu(roi).copyTo(outside(roi));
+    check(cv::norm(outside, original->cpu, cv::NORM_INF) == 0.0, label + "the rest is untouched");
+}
+
+void testProcessRoiWithoutMagnification() {
+    ProcessorConfig cfg;
+    cfg.magnification.mode = MagnificationMode::None;
+    cfg.preprocess = {1, RoiMode::Process, 0.25f, 0.25f, 0.5f, 0.5f};
+    const auto chain = insertSpaceBoundaries(buildProcessors(PipelineMode::Cpu), MemSpace::Cpu);
+    FrameRef original;
+    const FrameRef in = movingFrame(0);
+    check(runChainOnce(chain, in, cfg, original) == in, "nothing to process passes the frame through");
+}
+
 } // namespace
 
 int main() {
@@ -408,6 +475,18 @@ int main() {
     testAlternatingSpaces();
     testEmptyChain();
     testEmptyChainToGpuRenderer();
+
+    std::printf("\n=== Process ROI tests ===\n");
+    for (const PipelineMode engine : {PipelineMode::Cpu, PipelineMode::Gpu}) {
+        if (engine == PipelineMode::Gpu && gpuUnavailableReason()) {
+            std::printf("  GPU skipped\n");
+            continue;
+        }
+        testProcessRoi(engine, false, 1);
+        testProcessRoi(engine, true, 1);
+        testProcessRoi(engine, false, 2);
+    }
+    testProcessRoiWithoutMagnification();
 
     std::printf("\n=== StructuralTracker tests ===\n");
     testTrackerModeChange();

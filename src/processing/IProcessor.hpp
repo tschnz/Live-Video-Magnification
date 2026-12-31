@@ -21,16 +21,19 @@ struct MagnificationParams {
     double framerate        = 30.0;// rate the footage was recorded at
 };
 
+// Crop: the ROI becomes the whole picture. Process: the full picture stays, magnified only in the ROI.
+enum class RoiMode { None, Crop, Process };
+
 struct PreprocessParams {
-    int   downscale  = 1;     // 1, 2, 4 or 8
-    bool  roiEnabled = false;
+    int     downscale = 1;    // 1, 2, 4 or 8
+    RoiMode roiMode = RoiMode::None;
     float roiX = 0.0f;        // fractions of the source frame, [0,1]
     float roiY = 0.0f;
     float roiW = 1.0f;
     float roiH = 1.0f;
 
     friend bool operator==(const PreprocessParams& a, const PreprocessParams& b) {
-        return a.downscale == b.downscale && a.roiEnabled == b.roiEnabled && a.roiX == b.roiX &&
+        return a.downscale == b.downscale && a.roiMode == b.roiMode && a.roiX == b.roiX &&
                a.roiY == b.roiY && a.roiW == b.roiW && a.roiH == b.roiH;
     }
     friend bool operator!=(const PreprocessParams& a, const PreprocessParams& b) { return !(a == b); }

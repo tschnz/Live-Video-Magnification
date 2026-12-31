@@ -161,11 +161,20 @@ void testPausedPictureFollowsSettings(const std::string& clip) {
                    df->processed->cpu.channels() == channels;
         });
     };
-    pc.setRoi(0.25f, 0.25f, 0.5f, 0.5f);
+    pc.setRoi(RoiMode::Crop, 0.25f, 0.25f, 0.5f, 0.5f);
     check(shows(64, 48, 3), "the ROI is applied");
-    pc.setRoi(0.0f, 0.0f, 0.5f, 0.5f);
+    pc.setRoi(RoiMode::Crop, 0.0f, 0.0f, 0.5f, 0.5f);
     check(shows(32, 24, 3), "a second ROI refines it");
+    pc.setRoiMode(RoiMode::Process);
+    check(shows(128, 96, 3), "processing the ROI instead shows the full picture");
+    const PreprocessParams kept = pc.preprocess();
+    check(kept.roiX == 0.25f && kept.roiY == 0.25f && kept.roiW == 0.25f && kept.roiH == 0.25f,
+          "and keeps the region");
+    pc.setRoi(RoiMode::Process, 0.5f, 0.5f, 0.5f, 0.5f);
+    check(pc.preprocess().roiX == 0.5f && pc.preprocess().roiW == 0.5f, "a second ROI replaces it");
     pc.clearRoi();
+    pc.setRoiMode(RoiMode::Crop);
+    check(pc.preprocess().roiMode == RoiMode::None, "there is nothing to switch after a reset");
     pc.setDownscale(2);
     check(shows(64, 48, 3), "the resolution is applied");
     pc.setGrayscale(true);

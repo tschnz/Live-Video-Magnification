@@ -32,7 +32,7 @@ QLabel* fieldLabel(const QString& text, QWidget* parent) {
 } // namespace
 
 ProcessingPanel::ProcessingPanel(QWidget* parent) : QWidget(parent) {
-    setMinimumWidth(264);
+    setMinimumWidth(284); // fits the ROI buttons
     setMaximumWidth(440);
 
     auto* layout = new QVBoxLayout(this);
@@ -71,23 +71,26 @@ ProcessingPanel::ProcessingPanel(QWidget* parent) : QWidget(parent) {
         "resolution.");
     layout->addWidget(resolutionSeg_);
 
-    roiSelectButton_ = new QPushButton(" Select ROI", this);
-    roiSelectButton_->setCheckable(true);
-    roiSelectButton_->setIconSize(QSize(16, 16));
-    roiSelectButton_->setToolTip(
-        "Toggle ROI selection: turn it on, then drag a rectangle on the video to magnify only that "
-        "region. It stays on so you can refine with another drag; toggle off to stop, or Reset ROI "
-        "for the full frame.");
-    roiResetButton_ = new QPushButton(" Reset ROI", this);
-    roiResetButton_->setIconSize(QSize(16, 16));
-    roiResetButton_->setToolTip("Clear the region of interest and process the full frame again.");
-    roiResetButton_->setVisible(false);
+    cropRoiButton_ = new QPushButton("Crop ROI", this);
+    cropRoiButton_->setToolTip("Drag a rectangle on the video to show and magnify only that region. "
+                               "Drag again to zoom in further.");
+    processRoiButton_ = new QPushButton("Process ROI", this);
+    processRoiButton_->setToolTip("Drag a rectangle on the video to magnify only that region. The rest of "
+                                  "the picture stays unprocessed.");
+    roiResetButton_ = new QPushButton(this);
+    roiResetButton_->setToolTip("Reset ROI");
+    roiResetButton_->setAccessibleName("Reset ROI");
+    roiResetButton_->setEnabled(false);
     auto* roiRow = new QWidget(this);
     auto* roiRowLayout = new QHBoxLayout(roiRow);
     roiRowLayout->setContentsMargins(0, 0, 0, 0);
     roiRowLayout->setSpacing(metrics::space2);
-    roiRowLayout->addWidget(roiSelectButton_);
-    roiRowLayout->addWidget(roiResetButton_);
+    for (QPushButton* button : {cropRoiButton_, processRoiButton_, roiResetButton_}) {
+        button->setProperty("compact", true);
+        button->setIconSize(QSize(16, 16));
+        button->setCheckable(button != roiResetButton_);
+        roiRowLayout->addWidget(button, button != roiResetButton_ ? 1 : 0);
+    }
     layout->addWidget(roiRow);
 
     auto* grayRow = new QWidget(this);
@@ -121,7 +124,10 @@ ProcessingPanel::ProcessingPanel(QWidget* parent) : QWidget(parent) {
         static constexpr int kDivisors[] = {1, 2, 4, 8};
         emit downscaleChanged(kDivisors[std::clamp(index, 0, 3)]);
     });
-    connect(roiSelectButton_, &QPushButton::toggled, this, &ProcessingPanel::roiSelectModeChanged);
+    connect(cropRoiButton_, &QPushButton::toggled, this,
+            [this](bool on) { onRoiToolToggled(processRoiButton_, on); });
+    connect(processRoiButton_, &QPushButton::toggled, this,
+            [this](bool on) { onRoiToolToggled(cropRoiButton_, on); });
     connect(roiResetButton_, &QPushButton::clicked, this, &ProcessingPanel::roiResetRequested);
 
     connect(magControls_, &MagnificationControls::magnificationChanged, this,
@@ -130,7 +136,14 @@ ProcessingPanel::ProcessingPanel(QWidget* parent) : QWidget(parent) {
 
 void ProcessingPanel::refreshIcons() {
     const QColor c = palette().color(QPalette::ButtonText);
-    roiSelectButton_->setIcon(icons::roi(c, 16));
+    const QColor checked = palette().color(QPalette::HighlightedText);
+    const auto toggleIcon = [&](QIcon (*draw)(const QColor&, int)) {
+        QIcon icon = draw(c, 16);
+        icon.addPixmap(draw(checked, 16).pixmap(16), QIcon::Normal, QIcon::On);
+        return icon;
+    };
+    cropRoiButton_->setIcon(toggleIcon(icons::cropRoi));
+    processRoiButton_->setIcon(toggleIcon(icons::processRoi));
     roiResetButton_->setIcon(icons::reset(c, 16));
 }
 
@@ -155,12 +168,28 @@ void ProcessingPanel::setGrayscaleAvailable(bool available) {
 }
 
 void ProcessingPanel::setRoiActive(bool active) {
-    roiResetButton_->setVisible(active);
+    roiResetButton_->setEnabled(active);
 }
 
-void ProcessingPanel::setRoiSelecting(bool selecting) {
-    const QSignalBlocker block(*roiSelectButton_);
-    roiSelectButton_->setChecked(selecting);
+RoiMode ProcessingPanel::roiTool() const {
+    if (cropRoiButton_->isChecked()) return RoiMode::Crop;
+    if (processRoiButton_->isChecked()) return RoiMode::Process;
+    return RoiMode::None;
+}
+
+void ProcessingPanel::clearRoiTool() {
+    for (QPushButton* button : {cropRoiButton_, processRoiButton_}) {
+        const QSignalBlocker block(*button);
+        button->setChecked(false);
+    }
+}
+
+void ProcessingPanel::onRoiToolToggled(QPushButton* other, bool on) {
+    if (on) {
+        const QSignalBlocker block(*other);
+        other->setChecked(false);
+    }
+    emit roiToolChanged(roiTool());
 }
 
 void ProcessingPanel::setMaxLevels(int maxLevels) {

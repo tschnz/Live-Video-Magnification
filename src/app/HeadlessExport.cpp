@@ -85,6 +85,8 @@ void printUsage() {
         "  --gpu                 run the chain on the GPU (WebGPU / Dawn) instead of the CPU\n"
         "  --downscale <1|2|4|8> process at a fraction of the resolution\n"
         "  --roi <x,y,w,h>       normalized [0,1] region of interest\n"
+        "  --roi-mode <m>        crop | process: export only the ROI, or the full picture\n"
+        "                        with only the ROI magnified          (default crop)\n"
         "\n"
         "Output:\n"
         "  --file-fps <n>        output frame rate            (default: capture fps)\n"
@@ -100,6 +102,12 @@ std::optional<MagnificationMode> parseMode(const std::string& s) {
     if (s == "laplace") return MagnificationMode::Laplace;
     if (s == "phase") return MagnificationMode::Phase;
     if (s == "color") return MagnificationMode::Color;
+    return std::nullopt;
+}
+
+std::optional<RoiMode> parseRoiMode(const std::string& s) {
+    if (s == "crop") return RoiMode::Crop;
+    if (s == "process") return RoiMode::Process;
     return std::nullopt;
 }
 
@@ -212,10 +220,11 @@ int runHeadlessExport(int argc, char** argv) {
         }
     }
     req.config.preprocess.downscale = getI("--downscale", 1);
+    const RoiMode roiMode = getChoice("--roi-mode", "crop", parseRoiMode);
     if (auto roi = getStr("--roi")) {
         float x = 0, y = 0, w = 1, h = 1;
         if (std::sscanf(roi->c_str(), "%f,%f,%f,%f", &x, &y, &w, &h) == 4) {
-            req.config.preprocess.roiEnabled = true;
+            req.config.preprocess.roiMode = roiMode;
             req.config.preprocess.roiX = x;
             req.config.preprocess.roiY = y;
             req.config.preprocess.roiW = w;

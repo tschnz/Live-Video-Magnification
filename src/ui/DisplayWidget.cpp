@@ -402,7 +402,7 @@ void DisplayWidget::mouseReleaseEvent(QMouseEvent* e) {
         return;
     }
     const QRect band = rubberBand_->geometry();
-    rubberBand_->hide(); // drawing stays armed until the Select ROI toggle is off
+    rubberBand_->hide(); // drawing stays armed until the ROI button is off
     const QRectF c = roiDrawRect_;
     if (c.width() < 1.0 || c.height() < 1.0) return;
     if (band.width() < 6 || band.height() < 6) return; // ignore stray clicks

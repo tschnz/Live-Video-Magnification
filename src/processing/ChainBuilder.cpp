@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <utility>
 
+#include <opencv2/imgproc.hpp>
+
 #include "processing/GrayscaleProcessor.hpp"
 #include "processing/MagnificationProcessor.hpp"
 #include "processing/PreprocessProcessor.hpp"
@@ -11,6 +13,29 @@
 #include "processing/wgpu/WgpuUploadStage.hpp"
 
 namespace livim {
+namespace {
+
+FrameRef cutOut(const FrameRef& full, const cv::Rect& roi) {
+    auto out = std::make_shared<Frame>(*full);
+    // A view would let the filters read across the ROI border.
+    out->cpu = full->cpu(roi).clone();
+    out->width = roi.width;
+    out->height = roi.height;
+    return out;
+}
+
+FrameRef pasteInto(const FrameRef& full, const FrameRef& patch, const cv::Rect& roi) {
+    auto out = std::make_shared<Frame>(*full);
+    out->cpu = full->cpu.clone();
+    cv::Mat target = out->cpu(roi);
+    if (patch->cpu.channels() == 1 && target.channels() == 3)
+        cv::cvtColor(patch->cpu, target, cv::COLOR_GRAY2BGR);
+    else
+        patch->cpu.copyTo(target);
+    return out;
+}
+
+} // namespace
 
 std::vector<std::unique_ptr<IProcessor>> buildProcessors(PipelineMode mode) {
     std::vector<std::unique_ptr<IProcessor>> procs;
@@ -44,14 +69,20 @@ std::vector<std::unique_ptr<IProcessor>> insertSpaceBoundaries(
 
 FrameRef runChainOnce(const std::vector<std::unique_ptr<IProcessor>>& chain, const FrameRef& in,
                       const ProcessorConfig& cfg, FrameRef& original) {
-    FrameRef cur = in;
-    original = nullptr;
-    for (std::size_t i = 0; i < chain.size(); ++i) {
-        cur = chain[i]->process(cur, cfg);
-        if (i == 0) original = cur;
-    }
-    if (!original) original = in;
-    return cur;
+    original = chain.empty() ? in : chain.front()->process(in, cfg);
+
+    const bool processRoi = cfg.preprocess.roiMode == RoiMode::Process &&
+                            original->space == MemSpace::Cpu && !original->cpu.empty();
+    const cv::Rect roi = processRoi ? roiRect(cfg.preprocess, original->cpu.size()) : cv::Rect();
+    const FrameRef source = processRoi ? cutOut(original, roi) : original;
+
+    FrameRef cur = source;
+    for (std::size_t i = 1; i < chain.size(); ++i) cur = chain[i]->process(cur, cfg);
+
+    if (!processRoi) return cur;
+    if (cur == source) return original;
+    if (cur->space == MemSpace::Gpu) cur = WgpuDownloadStage().process(cur, cfg);
+    return pasteInto(original, cur, roi);
 }
 
 } // namespace livim

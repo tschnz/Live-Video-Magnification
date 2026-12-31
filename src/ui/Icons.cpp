@@ -160,13 +160,19 @@ QIcon loop(const QColor& color, int px) {
     });
 }
 
-QIcon roi(const QColor& color, int px) {
+QIcon cropRoi(const QColor& color, int px) {
     return makeIcon(px, color, [](QPainter& p) {
-        p.drawRoundedRect(QRectF(4.0, 4.0, 16.0, 16.0), 2.0, 2.0);
-        p.drawLine(QPointF(12.0, 4.0), QPointF(12.0, 9.0));
-        p.drawLine(QPointF(12.0, 15.0), QPointF(12.0, 20.0));
-        p.drawLine(QPointF(4.0, 12.0), QPointF(9.0, 12.0));
-        p.drawLine(QPointF(15.0, 12.0), QPointF(20.0, 12.0));
+        p.drawPolyline(QPolygonF() << QPointF(7.0, 2.0) << QPointF(7.0, 17.0) << QPointF(22.0, 17.0));
+        p.drawPolyline(QPolygonF() << QPointF(2.0, 7.0) << QPointF(17.0, 7.0) << QPointF(17.0, 22.0));
+    });
+}
+
+QIcon processRoi(const QColor& color, int px) {
+    return makeIcon(px, color, [color](QPainter& p) {
+        p.drawRoundedRect(QRectF(3.0, 4.0, 18.0, 16.0), 2.0, 2.0);
+        QPainterPath region;
+        region.addRoundedRect(QRectF(8.0, 8.5, 8.0, 7.0), 1.0, 1.0);
+        fillWith(p, color, region);
     });
 }
 

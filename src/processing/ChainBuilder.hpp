@@ -18,6 +18,7 @@ std::vector<std::unique_ptr<IProcessor>> insertSpaceBoundaries(
     std::vector<std::unique_ptr<IProcessor>> procs, MemSpace rendererSpace);
 
 // Sets `original` to the output of the first stage, which is the frame before magnification.
+// In RoiMode::Process the other stages only see the ROI, and the result is a Cpu frame.
 FrameRef runChainOnce(const std::vector<std::unique_ptr<IProcessor>>& chain, const FrameRef& in,
                       const ProcessorConfig& cfg, FrameRef& original);
 

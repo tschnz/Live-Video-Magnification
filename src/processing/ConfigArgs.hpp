@@ -25,7 +25,9 @@ inline std::string configArgs(const ProcessorConfig& cfg) {
     const PreprocessParams& p = cfg.preprocess;
     if (cfg.grayscale) s << " --grayscale";
     if (p.downscale != 1) s << " --downscale " << p.downscale;
-    if (p.roiEnabled) s << " --roi " << p.roiX << ',' << p.roiY << ',' << p.roiW << ',' << p.roiH;
+    if (p.roiMode != RoiMode::None)
+        s << " --roi " << p.roiX << ',' << p.roiY << ',' << p.roiW << ',' << p.roiH;
+    if (p.roiMode == RoiMode::Process) s << " --roi-mode process";
     return s.str();
 }
 

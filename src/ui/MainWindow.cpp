@@ -249,14 +249,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     connect(processingPanel_, &ProcessingPanel::downscaleChanged, this,
             [this](int divisor) { controller_.setDownscale(divisor); });
-    connect(processingPanel_, &ProcessingPanel::roiSelectModeChanged, this,
-            [this](bool selecting) { display_->setRoiDrawingEnabled(selecting); });
+    connect(processingPanel_, &ProcessingPanel::roiToolChanged, this, [this](RoiMode tool) {
+        display_->setRoiDrawingEnabled(tool != RoiMode::None);
+        if (tool != RoiMode::None) controller_.setRoiMode(tool);
+    });
     connect(processingPanel_, &ProcessingPanel::roiResetRequested, this, [this] { resetRoi(); });
 
-    // Selecting stays armed until Reset ROI, so the user can zoom in further.
+    // The tool stays armed, so the user can zoom into a crop or redraw the region.
     connect(display_, &DisplayWidget::roiSelected, this,
             [this](float x, float y, float w, float h) {
-                controller_.setRoi(x, y, w, h);
+                controller_.setRoi(processingPanel_->roiTool(), x, y, w, h);
                 processingPanel_->setRoiActive(true);
             });
 
@@ -419,8 +421,8 @@ void MainWindow::applyFullscreenUi(bool on) {
     fullscreen_ = on;
 
     if (on) {
-        // The panel with the ROI toggle is about to be hidden. setRoiSelecting() emits nothing.
-        processingPanel_->setRoiSelecting(false);
+        // The panel with the ROI buttons is about to be hidden. clearRoiTool() emits nothing.
+        processingPanel_->clearRoiTool();
         display_->setRoiDrawingEnabled(false);
         display_->setFocus(); // receives Esc and F11
     }
@@ -475,7 +477,7 @@ void MainWindow::keyPressEvent(QKeyEvent* event) {
 void MainWindow::resetRoi() {
     controller_.clearRoi();
     processingPanel_->setRoiActive(false);
-    processingPanel_->setRoiSelecting(false);
+    processingPanel_->clearRoiTool();
     display_->setRoiDrawingEnabled(false);
 }
 

@@ -111,10 +111,10 @@ int main() {
         ProcessorConfig cfg;
         cfg.magnification = toParams(defaultsFor(MagnificationMode::Laplace));
         cfg.preprocess.downscale = 2;
-        cfg.preprocess.roiEnabled = true;
+        cfg.preprocess.roiMode = RoiMode::Process;
         cfg.preprocess.roiW = 0.5f;
         const std::string want = "--mode laplace --amplification 20 --wavelength 50 --low 1 --high 5 --chroma 0 "
-                                 "--levels 4 --capture-fps 30 --downscale 2 --roi 0,0,0.5,1";
+                                 "--levels 4 --capture-fps 30 --downscale 2 --roi 0,0,0.5,1 --roi-mode process";
         const std::string got = configArgs(cfg);
         if (got != want) {
             std::fprintf(stderr, "FAIL: configArgs: %s\n", got.c_str());

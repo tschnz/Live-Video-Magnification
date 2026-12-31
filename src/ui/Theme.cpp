@@ -38,6 +38,7 @@ QPushButton:hover    { border-color: @accent; }
 QPushButton:pressed  { background: @surface2; }
 QPushButton:checked  { background: @accent; color: @accentInk; border-color: transparent; }
 QPushButton:disabled { color: @faint; border-color: @line; background: @surface; }
+QPushButton[compact="true"] { padding: 7px; }
 QPushButton[accent="true"]          { background: @accent; color: @accentInk; border: none; padding: 8px 14px; }
 QPushButton[accent="true"]:hover    { background: @accent; }
 QPushButton[accent="true"]:disabled { background: @surface2; color: @faint; }

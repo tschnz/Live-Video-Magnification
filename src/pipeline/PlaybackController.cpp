@@ -241,28 +241,32 @@ void PlaybackController::setDownscale(int divisor) {
     mutatePicture([&] { preprocess_.downscale = std::clamp(divisor, 1, 8); });
 }
 
-void PlaybackController::setRoi(float x, float y, float w, float h) {
-    // The rect is relative to the displayed image, which may already be cropped. The origin needs the
-    // old size.
+void PlaybackController::setRoi(RoiMode mode, float x, float y, float w, float h) {
     mutatePicture([&] {
-        if (preprocess_.roiEnabled) {
-            preprocess_.roiX += x * preprocess_.roiW;
-            preprocess_.roiY += y * preprocess_.roiH;
-            preprocess_.roiW *= w;
-            preprocess_.roiH *= h;
-        } else {
-            preprocess_.roiEnabled = true;
-            preprocess_.roiX = x;
-            preprocess_.roiY = y;
-            preprocess_.roiW = w;
-            preprocess_.roiH = h;
+        PreprocessParams& p = preprocess_;
+        if (p.roiMode == RoiMode::Crop) {
+            x = p.roiX + x * p.roiW;
+            y = p.roiY + y * p.roiH;
+            w *= p.roiW;
+            h *= p.roiH;
         }
+        p.roiMode = mode;
+        p.roiX = x;
+        p.roiY = y;
+        p.roiW = w;
+        p.roiH = h;
+    });
+}
+
+void PlaybackController::setRoiMode(RoiMode mode) {
+    mutatePicture([&] {
+        if (preprocess_.roiMode != RoiMode::None) preprocess_.roiMode = mode;
     });
 }
 
 void PlaybackController::clearRoi() {
     mutatePicture([&] {
-        preprocess_.roiEnabled = false;
+        preprocess_.roiMode = RoiMode::None;
         preprocess_.roiX = 0.0f;
         preprocess_.roiY = 0.0f;
         preprocess_.roiW = 1.0f;
