@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <utility>
 
-#include "processing/magnification/SpatialFilter.hpp" // calculateMaxLevels
+#include "processing/magnification/SpatialFilter.hpp"
 
 namespace livim {
 
@@ -17,8 +17,7 @@ void MagnificationProcessor::reset() {
 FrameRef MagnificationProcessor::process(const FrameRef& in, const ProcessorConfig& cfg) {
     const MagnificationParams& p = cfg.magnification;
 
-    // Identity when disabled; free state so a later re-enable starts cleanly.
-    if (p.mode == MagnificationMode::None || in->image.empty()) {
+    if (p.mode == MagnificationMode::None || in->space != MemSpace::Cpu || in->cpu.empty()) {
         if (tracker_.mode != MagnificationMode::None) {
             motion_.reset();
             color_.reset();
@@ -28,15 +27,13 @@ FrameRef MagnificationProcessor::process(const FrameRef& in, const ProcessorConf
         return in;
     }
 
-    // Clamp levels to what this frame size supports; too small to magnify (<=5px) -> identity.
-    const int maxLevels = calculateMaxLevels(in->image.size());
+    const int maxLevels = calculateMaxLevels(in->cpu.size());
     if (maxLevels < 1) return in;
     const int levels = std::clamp(p.levels, 1, maxLevels);
-    const int channels = in->image.channels();
-    const cv::Size size = in->image.size();
+    const int channels = in->cpu.channels();
+    const cv::Size size = in->cpu.size();
 
-    // Reset temporal state on any structural change (see StructuralTracker).
-    if (tracker_.update(cfg, levels, channels, size)) {
+    if (tracker_.update(cfg, levels, channels, size, in->segment)) {
         motion_.reset();
         color_.reset();
         riesz_.reset();
@@ -47,21 +44,21 @@ FrameRef MagnificationProcessor::process(const FrameRef& in, const ProcessorConf
     bool produced = false;
     switch (p.mode) {
     case MagnificationMode::Laplace:
-        produced = magcore::magnifyMotion(in->image, p, levels, channels, motion_, out8u, fmt);
+        produced = magcore::magnifyMotion(in->cpu, p, levels, channels, motion_, out8u, fmt);
         break;
     case MagnificationMode::Color:
-        produced = magcore::magnifyColor(in->image, p, levels, channels, color_, out8u, fmt);
+        produced = magcore::magnifyColor(in->cpu, p, levels, channels, color_, out8u, fmt);
         break;
     case MagnificationMode::Phase:
-        produced = magcore::magnifyRiesz(in->image, p, levels, channels, riesz_, out8u, fmt);
+        produced = magcore::magnifyRiesz(in->cpu, p, levels, channels, riesz_, out8u, fmt);
         break;
     case MagnificationMode::None:
         return in;
     }
-    if (!produced) return in; // warmup / unsupported input: emit the input unchanged
+    if (!produced) return in;
 
     auto out = std::make_shared<Frame>(*in);
-    out->image = std::move(out8u); // fresh buffer; never aliases in->image
+    out->cpu = std::move(out8u);
     out->format = fmt;
     return out;
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <utility>
 #include <vector>
 
@@ -7,60 +8,56 @@
 
 #include "processing/magnification/ComplexMat.hpp"
 
-// Temporal filters for Eulerian video magnification (reference implementation,
-// src/main/magnification/TemporalFilter.cpp).
+// After the reference src/main/magnification/TemporalFilter.cpp.
 namespace livim {
 
-// First-order IIR temporal bandpass (motion): difference of two exponential lowpasses. coLow/coHigh
-// are blend coefficients in [0,1] (NOT Hz), coLow < coHigh; the lowpass state buffers are carried
-// frame-to-frame by the caller and updated in place. dst = lowpassHi - lowpassLo.
+// A zero low blend would freeze the slow lowpass on its first frame.
+inline double effectiveLowBlend(double coLow) { return coLow == 0.0 ? 0.01 : coLow; }
+
+// dst = lowpassHi - lowpassLo, two exponential lowpasses that are updated in place. coLow < coHigh are
+// blend coefficients in [0,1], not Hz.
 void iirFilter(const cv::Mat& src, cv::Mat& dst, cv::Mat& lowpassHi, cv::Mat& lowpassLo,
-               double cutoffLo, double cutoffHi);
+               double coLow, double coHigh);
 
-// Ideal (rectangular) temporal bandpass via FFT (colour mode). `src` rows are pixels, columns are
-// successive frames; the DFT runs along each row (time). cutoffLo/cutoffHi are Hz, mapped to bins
-// via the framerate. Result is min-max normalized to [0,1].
-void idealFilter(const cv::Mat& src, cv::Mat& dst, double cutoffLo, double cutoffHi,
-                 double framerate);
+// The weighted sum of a window, oldest frame first, is the bandpassed value of its newest frame.
+// coLow and coHigh are Hz. The window is mirrored at its ends (DCT bins), because with a periodic DFT
+// window a frequency halfway between two bins cancels at the newest frame.
+std::vector<float> idealBandpassWeights(int frames, double coLow, double coHigh, double framerate);
 
-// Filter mask for the ideal bandpass: bins between the cutoffs (Hz -> bin index) pass.
-void createIdealBandpassFilter(cv::Mat& filter, double cutoffLo, double cutoffHi, double framerate);
+// About two seconds, rounded up to a power of two.
+int optimalColorBufferSize(double framerate);
 
-// Colour temporal window length: next power of two of max(2*fps, 16), roughly two seconds.
-int getOptimalBufferSize(int fps);
+// Common GPUs cannot bind a storage buffer of 2 GiB or more.
+inline constexpr std::size_t kMaxColorWindowBytes = (std::size_t{1} << 31) - 4;
 
-// Design an order-N digital Butterworth low-pass (denominator out_a, numerator out_b).
-// Wn is the cutoff normalized to Nyquist (0..1).
+// optimalColorBufferSize(), limited by kMaxColorWindowBytes.
+int colorWindowFrames(double framerate, std::size_t valuesPerFrame);
+
+// Low-pass with denominator out_a and numerator out_b. The cutoff Wn is relative to Nyquist, 0..1.
 void butterworth(unsigned int N, double Wn, std::vector<double>& out_a, std::vector<double>& out_b);
 
-// Per-level order-2 Butterworth IIR (Direct Form II) on the Riesz quaternionic phase. One instance
-// per cutoff; the low/high difference is the temporal bandpass. State is kept per pyramid level.
+// Order-2 Butterworth low-pass on the Riesz phase, one instance per cutoff. The difference of two is the
+// bandpass.
 class RieszTemporalFilter {
-
-    RieszTemporalFilter& operator=(const RieszTemporalFilter&);
-    RieszTemporalFilter(const RieszTemporalFilter&);
-
 public:
-    RieszTemporalFilter(double frq, double fps, std::vector<std::pair<int, int>> lvlSizes);
+    RieszTemporalFilter(double frq, double fps, const std::vector<std::pair<int, int>>& lvlSizes);
+    RieszTemporalFilter(const RieszTemporalFilter&) = delete;
+    RieszTemporalFilter& operator=(const RieszTemporalFilter&) = delete;
 
     double itsFrequency;
     double itsFramerate;
     std::vector<double> itsA;
     std::vector<double> itsB;
 
+    void updateFramerate(double framerate);
     void updateFrequency(double f);
     void computeCoefficients();
-
-    void passEach(cv::Mat& result, const cv::Mat& phase, const cv::Mat& prior);
-
-    void pass(CompExpMat& result, const CompExpMat& phase, const CompExpMat& prior);
-
+    bool coefficientsFinite() const;
     void IIRTemporalFilter(CompExpMat& result, const CompExpMat& phaseDiff, int lvl);
-
     void resetMat();
 
 private:
-    size_t numPyrLvls;
+    std::size_t numPyrLvls;
     std::vector<CompExpMat> itsRegister0;
     std::vector<CompExpMat> itsRegister1;
     std::vector<CompExpMat> itsPhase;

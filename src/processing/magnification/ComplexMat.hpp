@@ -2,8 +2,6 @@
 
 #include <opencv2/core.hpp>
 
-// Complex/quaternionic matrix modelled as a pair of cv::Mats (port of the reference ComplexMat
-// helper). The accessors and element-wise operators let the Riesz code read like complex arithmetic.
 namespace livim {
 
 typedef std::pair<cv::Mat, cv::Mat> ComplexMat; // (real, imaginary)
@@ -65,7 +63,7 @@ std::pair<T, T>& operator/=(std::pair<T, T>& x, const T2& y) {
 
 template <typename T>
 std::pair<T, T> operator+(const std::pair<T, T>& x, const std::pair<T, T>& y) {
-    std::pair<T, T> result{x.first.clone(), x.second.clone()}; // clone so result does not alias x
+    std::pair<T, T> result{x.first.clone(), x.second.clone()};
     result += y;
     return result;
 }
@@ -100,7 +98,7 @@ std::pair<T, T> operator/(const std::pair<T, T>& x, const T2& y) {
     return result;
 }
 
-// |p|^2 element-wise: first^2 + second^2.
+// |p|^2
 template <typename T> T square(const std::pair<T, T>& p) {
     T a, b;
     cv::multiply(p.first, p.first, a);

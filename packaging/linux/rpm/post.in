@@ -1,4 +1,4 @@
-# RPM %post: symlink the /opt bundle into /usr ($1: 1 = install, 2 = upgrade; ops are idempotent).
+# Links the /opt bundle into /usr. Also runs on upgrades, so it must be idempotent.
 PREFIX="@CPACK_PACKAGING_INSTALL_PREFIX@"
 ICON_SIZES="16 32 48 64 128 256 512"
 

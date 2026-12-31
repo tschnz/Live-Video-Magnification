@@ -9,17 +9,16 @@
 
 namespace livim {
 
-// Processed frame paired with its matching pre-magnification frame, published as ONE object
-// so the side-by-side panes always show the exact same frame.
+// Published as one object so that side-by-side panes always show the same frame.
 struct DisplayFrame {
-    FrameRef processed; // chain output (right pane / single view)
-    FrameRef original;  // pre-magnification frame at the same geometry (left pane); may be null
+    FrameRef processed;
+    FrameRef original;  // same geometry before magnification; may be null
+    cv::Rect processRoi; // in pixels, outlined in the view; empty = no outline
 };
 
 using DisplayFrameRef = std::shared_ptr<const DisplayFrame>;
 
-// Latest-wins handoff from processing to display: the ONLY place a frame may be skipped
-// (display does not feed the temporal algorithm, so overwriting never affects correctness).
+// The only place a frame may be skipped. Display does not feed the temporal filters.
 class LatestFrameMailbox {
 public:
     void publish(DisplayFrameRef f) { slot_.store(std::move(f), std::memory_order_release); }

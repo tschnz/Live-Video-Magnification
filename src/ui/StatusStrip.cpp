@@ -15,7 +15,7 @@
 namespace livim {
 namespace {
 
-constexpr int kCellSpacing = 6; // px between caption / dot / value within a cell
+constexpr int kCellSpacingPx = 6;
 
 } // namespace
 
@@ -38,11 +38,10 @@ StatusStrip::StatusStrip(QWidget* parent) : QWidget(parent) {
     row->setContentsMargins(metrics::space4, 4, metrics::space4, 4);
     row->setSpacing(0);
 
-    // FPS cell:  FPS  ●  <measured rate>  /  [playback input]
     speed_.root = new QWidget(this);
     auto* sl = new QHBoxLayout(speed_.root);
     sl->setContentsMargins(0, 0, 0, 0);
-    sl->setSpacing(kCellSpacing);
+    sl->setSpacing(kCellSpacingPx);
 
     auto* cap = new QLabel("Fps", speed_.root);
     cap->setObjectName("statCaption");
@@ -65,7 +64,7 @@ StatusStrip::StatusStrip(QWidget* parent) : QWidget(parent) {
     playbackSpin_->setDecimals(2);
     playbackSpin_->setSingleStep(1.0);
     playbackSpin_->setValue(30.0);
-    playbackSpin_->setKeyboardTracking(false); // apply on Enter/focus-out, not per keystroke
+    playbackSpin_->setKeyboardTracking(false); // apply on Enter or focus loss
     playbackSpin_->setButtonSymbols(QAbstractSpinBox::NoButtons);
     playbackSpin_->setFont(valueFont_);
     playbackSpin_->setToolTip(
@@ -73,7 +72,7 @@ StatusStrip::StatusStrip(QWidget* parent) : QWidget(parent) {
         "Separate from Capture FPS in the magnification panel, which is the footage's true rate used "
         "for the Hz maths.");
 
-    // A camera is never re-timed, so its rate is shown read-only.
+    // A camera's playback rate cannot be changed.
     reported_ = new QLabel(speed_.root);
     reported_->setObjectName("statValue");
     reported_->setFont(valueFont_);
@@ -102,7 +101,13 @@ StatusStrip::StatusStrip(QWidget* parent) : QWidget(parent) {
     hint_->setVisible(false);
     row->addWidget(hint_);
 
-    setStats(StatsSnapshot{}, 0.0, false, false);
+    notice_ = new QLabel(this);
+    notice_->setObjectName("statNotice");
+    notice_->setMinimumWidth(0);
+    notice_->setVisible(false);
+    row->addWidget(notice_);
+
+    setStats(StatsSnapshot{}, 0.0, false, false, QString());
 }
 
 void StatusStrip::applyState(QWidget* w, Health h) {
@@ -120,8 +125,7 @@ void StatusStrip::setCell(Cell& c, Health h, const QString& value) {
 }
 
 void StatusStrip::setStats(const StatsSnapshot& s, double targetFps, bool hasSource,
-                           bool cameraSource) {
-    // Paused or just-opened reads as idle, not live.
+                           bool cameraSource, const QString& advice) {
     const bool live = hasSource && s.fps > 0.05;
 
     statushealth::Inputs in;
@@ -146,11 +150,9 @@ void StatusStrip::setStats(const StatsSnapshot& s, double targetFps, bool hasSou
         if (reported_->text() != t) reported_->setText(t);
     }
 
-    static const QString kAdvice =
-        QStringLiteral("Falling behind — shrink the ROI or increase downscale");
     const bool strained = speedH == Health::Bad;
-    if (strained) {
-        if (hint_->text() != kAdvice) hint_->setText(kAdvice);
+    if (strained && !advice.isEmpty()) {
+        if (hint_->text() != advice) hint_->setText(advice);
         hint_->setVisible(true);
     } else {
         hint_->setVisible(false);
@@ -161,6 +163,11 @@ void StatusStrip::setPlaybackFps(double fps) {
     if (fps <= 0.0) return;
     const QSignalBlocker block(*playbackSpin_);
     playbackSpin_->setValue(fps);
+}
+
+void StatusStrip::setNotice(const QString& text) {
+    notice_->setText(text);
+    notice_->setVisible(!text.isEmpty());
 }
 
 } // namespace livim

@@ -11,11 +11,8 @@
 
 namespace livim {
 
-// Thread-safe, append-only buffer of cloned raw camera frames for lossless capture. The camera
-// thread appends; the GUI reads the lock-free counters.
-// CAPACITY CAP: raw 1080p30 grows at ~11 GB/min, so an unbounded buffer would OOM-kill the process.
-// `maxBytes` (0 = unlimited) bounds it: at the cap the buffer self-closes and raises limitReached(),
-// which the GUI turns into a clean automatic Stop-Recording.
+// Raw 1080p30 grows by about 11 GB per minute, so the buffer closes itself at `maxBytes` (0 = unlimited)
+// and raises limitReached().
 class RecordingBuffer : public IFrameSink {
 public:
     explicit RecordingBuffer(std::size_t maxBytes = 0) : maxBytes_(maxBytes) {}
@@ -23,7 +20,7 @@ public:
     // No-op once closed.
     void append(const cv::Mat& bgr) override;
 
-    // Reject further appends. Call BEFORE quiescing the producer so a late grab can't sneak in.
+    // Call before stopping the producer, so no late frame gets in.
     void close() { closed_.store(true, std::memory_order_release); }
 
     std::size_t frameCount() const { return count_.load(std::memory_order_acquire); }
@@ -31,7 +28,7 @@ public:
     std::size_t capacityBytes() const { return maxBytes_; } // 0 = unlimited
     bool limitReached() const { return limitHit_.load(std::memory_order_acquire); }
 
-    // Move the captured frames out. Call only after the producer is quiesced.
+    // Call only after the producer has stopped.
     std::deque<cv::Mat> takeFrames();
 
 private:

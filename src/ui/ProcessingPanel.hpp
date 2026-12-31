@@ -1,8 +1,9 @@
 #pragma once
 
+#include <QString>
 #include <QWidget>
 
-#include "processing/IProcessor.hpp" // MagnificationMode, MagnificationParams
+#include "processing/IProcessor.hpp"
 
 class QEvent;
 class QGroupBox;
@@ -14,33 +15,35 @@ class MagnificationControls;
 class SegmentedControl;
 class ToggleSwitch;
 
-// Right-hand processing inspector. Source-agnostic: emits intent signals MainWindow forwards to
-// PlaybackController, and exposes setters the window calls to reflect source state.
 class ProcessingPanel : public QWidget {
     Q_OBJECT
 public:
     explicit ProcessingPanel(QWidget* parent = nullptr);
 
-    // Disabled for an already single-channel source.
+    // Switches to the CPU engine. Emits nothing.
+    void setGpuUnavailable(const QString& reason);
     void setGrayscaleAvailable(bool available);
 
-    // Caps the Levels control to what the source resolution supports.
+    // Limits the levels to what the frame size supports.
     void setMaxLevels(int maxLevels);
 
-    // Clamps the Hz cutoffs to Nyquist (fps/2).
+    // Limits the frequencies to Nyquist.
     void setCaptureFps(double fps);
 
-    // Shows/hides the "Reset ROI" button.
     void setRoiActive(bool active);
 
-    // Reflects the "Select ROI" toggle state without re-emitting.
-    void setRoiSelecting(bool selecting);
+    // What a drag on the video does. None if neither ROI button is on.
+    RoiMode roiTool() const;
+
+    // Turns both ROI buttons off. Emits nothing.
+    void clearRoiTool();
 
 signals:
+    void pipelineModeChanged(PipelineMode mode);
     void grayscaleToggled(bool enabled);
     void magnificationChanged(MagnificationParams params);
     void downscaleChanged(int divisor); // 1 / 2 / 4 / 8
-    void roiSelectModeChanged(bool selecting);
+    void roiToolChanged(RoiMode tool);
     void roiResetRequested();
 
 protected:
@@ -48,10 +51,13 @@ protected:
 
 private:
     void refreshIcons();
+    void onRoiToolToggled(QPushButton* other, bool on);
 
+    SegmentedControl* pipelineSeg_ = nullptr;
     ToggleSwitch*     grayscaleSwitch_ = nullptr;
     SegmentedControl* resolutionSeg_ = nullptr;
-    QPushButton*      roiSelectButton_ = nullptr;
+    QPushButton*      cropRoiButton_ = nullptr;
+    QPushButton*      processRoiButton_ = nullptr;
     QPushButton*      roiResetButton_ = nullptr;
 
     QGroupBox*             magGroup_ = nullptr;

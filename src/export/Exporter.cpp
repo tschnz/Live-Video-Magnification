@@ -16,21 +16,23 @@
 #include "core/Clock.hpp"
 #include "core/Frame.hpp"
 #include "core/LatestFrameMailbox.hpp"
+#include "core/Log.hpp"
+#include "core/Utf8Path.hpp"
 #include "processing/ChainBuilder.hpp"
+#include "processing/ConfigArgs.hpp"
 
 namespace livim {
 namespace {
 
-// A frame's pixels as 3-channel BGR8 (grayscale expanded).
 cv::Mat toBgr(const FrameRef& f) {
-    const cv::Mat& m = f->image;
+    const cv::Mat& m = f->cpu;
     if (m.empty()) return cv::Mat();
     if (m.channels() == 1) {
         cv::Mat bgr;
         cv::cvtColor(m, bgr, cv::COLOR_GRAY2BGR);
         return bgr;
     }
-    return m; // already BGR8, and callers only read it
+    return m; // shared, callers only read it
 }
 
 void drawLabel(cv::Mat& canvas, const std::string& text, int x, int y, double scale) {
@@ -49,7 +51,7 @@ void drawLabel(cv::Mat& canvas, const std::string& text, int x, int y, double sc
                 cv::Scalar(255, 255, 255), thickness, cv::LINE_AA);
 }
 
-// Panes are cropped to common EVEN dimensions, which H.264/FFV1 require.
+// H.264 and FFV1 need even dimensions, so panes are cropped to them.
 cv::Mat compose(const FrameRef& orig, const FrameRef& proc, SplitMode split, bool overlay) {
     cv::Mat p = toBgr(proc);
     if (split == SplitMode::None) {
@@ -58,7 +60,7 @@ cv::Mat compose(const FrameRef& orig, const FrameRef& proc, SplitMode split, boo
         return p(cv::Rect(0, 0, w, h)).clone();
     }
     cv::Mat o = toBgr(orig);
-    if (o.empty()) o = p; // fall back if the original tap is missing
+    if (o.empty()) o = p;
     const int w = (std::min(o.cols, p.cols)) & ~1;
     const int h = (std::min(o.rows, p.rows)) & ~1;
     if (w <= 0 || h <= 0) return cv::Mat();
@@ -87,8 +89,7 @@ cv::Mat compose(const FrameRef& orig, const FrameRef& proc, SplitMode split, boo
     return canvas;
 }
 
-// On success `codecOut` names the fourcc actually opened and `path` is updated to the file
-// actually created, which a fallback may have changed.
+// A fallback may change `path`. `codecOut` names the fourcc actually opened.
 bool openWriter(cv::VideoWriter& w, ExportFormat fmt, std::string& path, double fps, cv::Size size,
                 std::string& codecOut) {
     auto tryOpen = [&](int fourcc, const std::string& p, const char* name) {
@@ -111,10 +112,30 @@ bool openWriter(cv::VideoWriter& w, ExportFormat fmt, std::string& path, double 
         if (tryOpen(cv::VideoWriter::fourcc('F', 'F', 'V', '1'), path, "FFV1")) return true;
         break;
     }
-    // Last resort: Motion JPEG into a sibling .avi.
-    std::filesystem::path fb(path);
-    fb.replace_extension(".avi");
-    return tryOpen(cv::VideoWriter::fourcc('M', 'J', 'P', 'G'), fb.string(), "MJPG (fallback .avi)");
+    // Last resort: Motion JPEG into a sibling .avi that does not exist yet.
+    const std::filesystem::path requested = pathFromUtf8(path);
+    std::filesystem::path sibling = requested;
+    sibling.replace_extension(".avi");
+    std::error_code ec;
+    for (int i = 2; std::filesystem::exists(sibling, ec); ++i) {
+        sibling = requested;
+        sibling.replace_extension();
+        sibling += "-" + std::to_string(i) + ".avi";
+    }
+    return tryOpen(cv::VideoWriter::fourcc('M', 'J', 'P', 'G'), pathToUtf8(sibling),
+                   "MJPG (fallback .avi)");
+}
+
+// cv::VideoWriter reports no write errors, so a full disk only shows as frames missing at the end.
+bool reachesLastFrame(const std::string& path, int frames) {
+    cv::VideoCapture cap(path);
+    if (!cap.isOpened()) return false;
+    cap.set(cv::CAP_PROP_POS_FRAMES, frames - 1);
+    cv::Mat frame;
+    if (!cap.read(frame)) return false;
+    // Containers without a frame index round positions.
+    const int tolerance = std::max(5, frames / 10);
+    return frames <= tolerance || cap.get(cv::CAP_PROP_POS_FRAMES) >= frames - tolerance;
 }
 
 } // namespace
@@ -163,6 +184,7 @@ ExportProgress Exporter::progress() const {
 
 void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest request) {
     auto fail = [&](const std::string& msg) {
+        LIVIM_LOG_ERROR("export failed after " << framesDone_.load() << " frames: " << msg);
         {
             std::lock_guard<std::mutex> lg(msgMu_);
             error_ = msg;
@@ -171,19 +193,27 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
     };
 
     cv::VideoWriter writer;
-    bool writerOpen = false;
+    std::string partialFile; // open in the writer or left unfinished
 
-    // RAII: on EVERY exit path (return or exception) flush+release the writer and close the source
-    // exactly once; both are no-ops if already done.
+    // Runs on every exit path, so no unfinished file stays behind.
     struct Finalizer {
         cv::VideoWriter& writer;
-        bool& open;
+        std::string& partialFile;
         IExportFrameSource* source;
         ~Finalizer() {
-            if (open) { writer.release(); open = false; }
+            writer.release(); // Windows can't delete an open file
+            if (!partialFile.empty()) {
+                std::error_code ec;
+                std::filesystem::remove(pathFromUtf8(partialFile), ec);
+            }
             if (source) source->close();
         }
-    } finalizer{writer, writerOpen, source.get()};
+    } finalizer{writer, partialFile, source.get()};
+
+    LIVIM_LOG_INFO("exporting to " << request.outputPath << ": " << configArgs(request.config)
+                   << (request.pipeline == PipelineMode::Gpu ? " --gpu" : "") << " --format "
+                   << extensionFor(request.format) << " --file-fps " << request.fileFps << " --start "
+                   << request.startFrame << " --end " << request.endFrame);
 
     try {
         if (!source->open()) {
@@ -191,28 +221,27 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
             return;
         }
 
-        // Capture FPS (the algorithm rate) is separate from fileFps (output cadence; 0 = follow the
-        // capture rate), e.g. process a 1000 fps slow-mo at its true rate but write a 30 fps file.
+        // A 1000 fps recording can be processed at its true rate and written as a 30 fps file.
         const double captureFps = request.config.magnification.framerate > 0.0
                                       ? request.config.magnification.framerate
                                       : 30.0;
         const double fileFps = request.fileFps > 0.0 ? request.fileFps : captureFps;
         framesTotal_.store(source->frameCount(), std::memory_order_relaxed);
 
-        // Same factory the live pipeline uses, built once and fed in order so the stateful
-        // temporal filters stay correct.
-        std::vector<std::unique_ptr<IProcessor>> chain = buildProcessors();
+        std::vector<std::unique_ptr<IProcessor>> chain =
+            insertSpaceBoundaries(buildProcessors(request.pipeline), MemSpace::Cpu);
 
-        ProcessorConfig cfg = request.config;     // by value -> fixed output size for the whole file
+        ProcessorConfig cfg = request.config;
         cfg.magnification.framerate = captureFps;
 
         cv::Size outSize;
         std::string outPath = request.outputPath;
 
+        const auto aborted = [this] { return abort_.load(std::memory_order_acquire); };
         std::uint64_t seq = 0;
         const double frameIntervalUs = 1'000'000.0 / captureFps;
         cv::Mat raw;
-        while (!abort_.load(std::memory_order_acquire)) {
+        while (!aborted()) {
             if (!source->next(raw)) break;
             if (raw.empty()) continue;
 
@@ -223,9 +252,9 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
             in->width = raw.cols;
             in->height = raw.rows;
             in->format = raw.channels() == 1 ? PixelFormat::Gray8 : PixelFormat::BGR8;
-            // With a preview the display reads this frame asynchronously, so it must own its pixels
-            // (the next next() decodes into `raw` in place); the encode-only path can alias.
-            in->image = preview_ ? raw.clone() : raw;
+            in->space = MemSpace::Cpu;
+            // The preview reads this frame while next() already decodes into `raw`.
+            in->cpu = preview_ ? raw.clone() : raw;
 
             FrameRef original;
             const FrameRef cur = runChainOnce(chain, in, cfg, original);
@@ -234,13 +263,17 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
                 auto df = std::make_shared<DisplayFrame>();
                 df->processed = cur;
                 df->original = original;
+                df->processRoi = processRoi(cfg, original);
                 preview_->publish(std::move(df));
             }
 
             cv::Mat canvas = compose(original, cur, request.split, request.textOverlay);
-            if (canvas.empty()) continue;
+            if (canvas.empty()) {
+                fail("The exported area is smaller than 2 x 2 pixels.");
+                return;
+            }
 
-            if (!writerOpen) {
+            if (partialFile.empty()) {
                 outSize = canvas.size();
                 std::string codec;
                 if (!openWriter(writer, request.format, outPath, fileFps, outSize, codec)) {
@@ -252,36 +285,32 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
                     codecUsed_ = codec;
                     outputPath_ = outPath;
                 }
-                writerOpen = true;
+                LIVIM_LOG_INFO("writing " << outPath << ": " << outSize << ", " << fileFps << " fps, codec "
+                                          << codec);
+                partialFile = outPath;
             }
             if (canvas.size() != outSize)
-                cv::resize(canvas, canvas, outSize); // defensive; sizes are fixed
+                cv::resize(canvas, canvas, outSize);
             writer.write(canvas);
             framesDone_.fetch_add(1, std::memory_order_relaxed);
         }
 
         phase_.store(ExportPhase::Finalizing, std::memory_order_release);
-        // Release BEFORE the possible partial-file remove: Windows can't delete an open file.
-        const bool wroteFile = writerOpen;
-        if (writerOpen) { writer.release(); writerOpen = false; }
+        writer.release();
 
-        // Surface an empty range rather than reporting a 0-frame "success".
-        if (!wroteFile && !abort_.load(std::memory_order_acquire)) {
-            fail("No frames to export (empty range?).");
-            return;
-        }
-
-        if (abort_.load(std::memory_order_acquire)) {
-            if (wroteFile) {
-                std::error_code ec;
-                std::filesystem::remove(outPath, ec);
-            }
+        if (aborted()) {
             phase_.store(ExportPhase::Aborted, std::memory_order_release);
+        } else if (partialFile.empty()) {
+            fail("No frame could be decoded in the selected range.");
+        } else if (!reachesLastFrame(outPath, framesDone_.load())) {
+            partialFile.clear(); // the check can be wrong, so leave the file to the user
+            fail("The written file is incomplete. Is the disk full?");
         } else {
+            partialFile.clear();
+            LIVIM_LOG_INFO("exported " << framesDone_.load() << " frames");
             phase_.store(ExportPhase::Done, std::memory_order_release);
         }
     } catch (const std::exception& e) {
-        // An exception escaping the worker thread would std::terminate the app.
         fail(std::string("Export failed: ") + e.what());
     } catch (...) {
         fail("Export failed: unknown error.");

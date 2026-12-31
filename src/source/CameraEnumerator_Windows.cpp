@@ -1,7 +1,5 @@
 #include "source/CameraEnumerator.hpp"
 
-// Compiled only on Windows (selected in CMakeLists.txt), so no _WIN32 guard is needed.
-
 #include <windows.h>
 
 #include <mfapi.h>
@@ -27,8 +25,7 @@ std::string wideToUtf8(const wchar_t* w, UINT32 len) {
 std::vector<CameraDevice> enumerateCameras() {
     std::vector<CameraDevice> out;
 
-    // Qt's GUI thread already initialized COM (STA), so CoInitializeEx usually returns S_FALSE --
-    // still a success that must be balanced with CoUninitialize; RPC_E_CHANGED_MODE is a failure.
+    // S_FALSE means COM was already initialized. It still needs a matching CoUninitialize().
     const HRESULT hrCo = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     const bool balanceCo = SUCCEEDED(hrCo);
 
@@ -52,7 +49,7 @@ std::vector<CameraDevice> enumerateCameras() {
                     CoTaskMemFree(friendly);
                 }
                 if (name.empty()) name = "Camera " + std::to_string(i);
-                out.push_back(CameraDevice{static_cast<int>(i), std::move(name)});
+                out.push_back(CameraDevice{static_cast<int>(i), std::move(name), {}});
 
                 if (devices[i]) devices[i]->Release();
             }
@@ -65,6 +62,8 @@ std::vector<CameraDevice> enumerateCameras() {
     if (balanceCo) CoUninitialize();
     return out;
 }
+
+void requestCameraAccess(std::function<void(bool granted)> done) { done(true); }
 
 std::vector<int> preferredCaptureApis() {
     return {cv::CAP_MSMF, cv::CAP_DSHOW};

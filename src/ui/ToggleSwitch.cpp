@@ -14,7 +14,7 @@ namespace {
 
 constexpr int   kTrackW = 40;
 constexpr int   kTrackH = 22;
-constexpr qreal kKnobInset = 2.0; // gap between knob and track edge, px
+constexpr qreal kKnobInsetPx = 2.0;
 constexpr int   kAnimMs = 140;
 
 using theme::mix;
@@ -33,7 +33,7 @@ ToggleSwitch::ToggleSwitch(QWidget* parent) : QAbstractButton(parent) {
     connect(this, &QAbstractButton::toggled, this, [this](bool on) { animateTo(on); });
 }
 
-QSize ToggleSwitch::sizeHint() const { return QSize(kTrackW + 6, kTrackH + 6); } // +3 px/side for the focus ring
+QSize ToggleSwitch::sizeHint() const { return QSize(kTrackW + 6, kTrackH + 6); } // room for the focus ring
 
 void ToggleSwitch::setPosition(qreal p) {
     p = std::clamp(p, 0.0, 1.0);
@@ -77,7 +77,6 @@ void ToggleSwitch::paintEvent(QPaintEvent*) {
     const QRectF track(x, y, w, h);
     const qreal radius = h / 2.0;
 
-    // Track fill cross-fades Mid (off) -> Highlight (on) with the knob slide.
     const QColor offFill = pal.color(QPalette::Mid);
     const QColor onFill = pal.color(QPalette::Highlight);
     QColor trackFill = mix(offFill, onFill, pos_);
@@ -87,7 +86,6 @@ void ToggleSwitch::paintEvent(QPaintEvent*) {
     p.setBrush(trackFill);
     p.drawRoundedRect(track, radius, radius);
 
-    // Border fades out as the accent fill takes over.
     QColor border = pal.color(QPalette::Mid);
     border.setAlphaF(static_cast<float>(1.0 - pos_));
     if (border.alpha() > 0) {
@@ -97,10 +95,10 @@ void ToggleSwitch::paintEvent(QPaintEvent*) {
         p.drawRoundedRect(inner, radius - 0.5, radius - 0.5);
     }
 
-    const qreal knobD = h - 2.0 * kKnobInset;
-    const qreal travel = w - 2.0 * kKnobInset - knobD;
-    const qreal knobX = x + kKnobInset + pos_ * travel;
-    const QRectF knob(knobX, y + kKnobInset, knobD, knobD);
+    const qreal knobD = h - 2.0 * kKnobInsetPx;
+    const qreal travel = w - 2.0 * kKnobInsetPx - knobD;
+    const qreal knobX = x + kKnobInsetPx + pos_ * travel;
+    const QRectF knob(knobX, y + kKnobInsetPx, knobD, knobD);
 
     QColor knobColor(255, 255, 255);
     if (!enabled) knobColor = mix(knobColor, pal.color(QPalette::Window), 0.4);

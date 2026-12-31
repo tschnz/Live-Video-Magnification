@@ -20,9 +20,10 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include "core/GpuSupport.hpp"
 #include "ui/MagnificationControls.hpp"
 #include "ui/SegmentedControl.hpp"
-#include "ui/Theme.hpp" // metrics
+#include "ui/Theme.hpp"
 #include "ui/ToggleSwitch.hpp"
 
 namespace livim {
@@ -68,12 +69,12 @@ ExportSettingsDialog::ExportSettingsDialog(const Seed& seed, QWidget* parent)
     capFont.setLetterSpacing(QFont::PercentageSpacing, 106.0);
     capFont.setWeight(QFont::DemiBold);
 
-    // Shared width for the File FPS + Format fields: widest format label plus drop-down arrow room.
+    // 40 px for the drop-down arrow.
     const int fieldW = QFontMetrics(font()).horizontalAdvance(QStringLiteral("AVI (Motion JPEG)")) + 40;
 
     splitCombo_ = new QComboBox(this);
     splitCombo_->setFont(capFont);
-    // Item order must match SplitMode; the index is cast to it directly.
+    // Must match SplitMode.
     splitCombo_->addItem("None");
     splitCombo_->addItem("Side-by-Side");
     splitCombo_->addItem("Top-and-Bottom");
@@ -85,8 +86,22 @@ ExportSettingsDialog::ExportSettingsDialog(const Seed& seed, QWidget* parent)
     overlaySwitch_->setToolTip("Burn \"Original\" / \"Processed\" captions into the split output.");
     layout->addWidget(labeledRow("Burn in labels", overlaySwitch_, this));
 
+    pipelineSeg_ = new SegmentedControl(this);
+    pipelineSeg_->addSegment("CPU");
+    pipelineSeg_->addSegment("GPU");
+    if (const char* why = gpuUnavailableReason()) {
+        pipelineSeg_->setCurrentIndex(0);
+        pipelineSeg_->setEnabled(false);
+        pipelineSeg_->setToolTip(
+            QString("GPU unavailable: %1.").arg(why));
+    } else {
+        pipelineSeg_->setCurrentIndex(seed.pipeline == PipelineMode::Gpu ? 1 : 0);
+        pipelineSeg_->setToolTip("Render the export on the CPU or the GPU.");
+    }
+    layout->addWidget(labeledRow("Engine", pipelineSeg_, this));
+
     resolutionSeg_ = new SegmentedControl(this);
-    // Segment order must match kDivisors below.
+    // Must match kDivisors.
     resolutionSeg_->addSegment("1/1");
     resolutionSeg_->addSegment("1/2");
     resolutionSeg_->addSegment("1/4");
@@ -96,11 +111,13 @@ ExportSettingsDialog::ExportSettingsDialog(const Seed& seed, QWidget* parent)
     layout->addWidget(labeledRow("Resolution", resolutionSeg_, this));
 
     useRoiSwitch_ = new ToggleSwitch(this);
-    useRoiSwitch_->setChecked(seed.preprocess.roiEnabled);
-    useRoiSwitch_->setEnabled(seed.preprocess.roiEnabled);
-    useRoiSwitch_->setToolTip(seed.preprocess.roiEnabled
-                                  ? "Export only the selected region of interest; off exports the full frame."
-                                  : "No region of interest is set — the full frame is exported.");
+    const RoiMode roiMode = seed.preprocess.roiMode;
+    useRoiSwitch_->setChecked(roiMode != RoiMode::None);
+    useRoiSwitch_->setEnabled(roiMode != RoiMode::None);
+    useRoiSwitch_->setToolTip(
+        roiMode == RoiMode::Crop      ? "Export only the cropped region. Off exports the full frame."
+        : roiMode == RoiMode::Process ? "Magnify only the selected region. Off magnifies the full frame."
+                                      : "No region of interest is set.");
     layout->addWidget(labeledRow("Use current ROI", useRoiSwitch_, this));
 
     grayscaleSwitch_ = new ToggleSwitch(this);
@@ -114,7 +131,7 @@ ExportSettingsDialog::ExportSettingsDialog(const Seed& seed, QWidget* parent)
     magControls_ = new MagnificationControls(magGroup);
     magLayout->addWidget(magControls_);
     layout->addWidget(magGroup);
-    magControls_->setMaxLevels(seed.maxLevels); // cap before seeding
+    magControls_->setMaxLevels(seed.maxLevels); // before the values are set
     magControls_->setParams(seed.magnification);
     magControls_->setGrayscale(seed.grayscale);
 
@@ -131,7 +148,6 @@ ExportSettingsDialog::ExportSettingsDialog(const Seed& seed, QWidget* parent)
                              "Independent of Capture FPS, so you can e.g. write a 1000 fps capture at 30 fps.");
     layout->addWidget(labeledRow("File FPS", fileFpsSpin_, this));
 
-    // File sources only.
     if (!seed.isCamera && seed.frameCount > 0) {
         const int end = (seed.outFrame < 0 || seed.outFrame > seed.frameCount) ? seed.frameCount
                                                                                : seed.outFrame;
@@ -149,7 +165,7 @@ ExportSettingsDialog::ExportSettingsDialog(const Seed& seed, QWidget* parent)
     }
 
     formatCombo_ = new QComboBox(this);
-    // Item order must match ExportFormat; the index is cast to it directly.
+    // Must match ExportFormat.
     formatCombo_->addItem("MP4 (H.264)");
     formatCombo_->addItem("AVI (Motion JPEG)");
     formatCombo_->addItem("MKV (lossless)");
@@ -227,19 +243,22 @@ void ExportSettingsDialog::browse() {
 void ExportSettingsDialog::accept() {
     if (pathEdit_->text().isEmpty()) return;
 
-    // Reject an empty or inverted range up front rather than failing late with no frames.
     if (startSpin_ && endSpin_ && startSpin_->value() >= endSpin_->value()) {
         QMessageBox::warning(this, "Invalid range", "Start frame must be less than end frame.");
         return;
     }
 
-    // A camera export would otherwise record gigabytes into RAM and only fail once the writer
-    // opens the file afterwards.
+    // Otherwise a camera would record gigabytes before the writer fails to open the file.
     const QFileInfo fi(pathEdit_->text());
     const QDir dir = fi.absoluteDir();
     if (!dir.exists() || !QFileInfo(dir.absolutePath()).isWritable()) {
         QMessageBox::warning(this, "Invalid output location",
                              QString("Cannot write to the folder:\n%1").arg(dir.absolutePath()));
+        return;
+    }
+    if (!seed_.sourcePath.isEmpty() && fi == QFileInfo(seed_.sourcePath)) {
+        QMessageBox::warning(this, "Invalid output file",
+                             "This is the video being exported. Choose another name.");
         return;
     }
     if (fi.exists() &&
@@ -250,9 +269,10 @@ void ExportSettingsDialog::accept() {
     }
 
     ExportRequest r;
+    r.pipeline = pipelineSeg_->currentIndex() == 1 ? PipelineMode::Gpu : PipelineMode::Cpu;
     r.config.grayscale = grayscaleSwitch_->isChecked();
-    r.config.preprocess = seed_.preprocess; // inherits the ROI rect; the fields below override
-    r.config.preprocess.roiEnabled = useRoiSwitch_->isChecked();
+    r.config.preprocess = seed_.preprocess;
+    if (!useRoiSwitch_->isChecked()) r.config.preprocess.roiMode = RoiMode::None;
     r.config.preprocess.downscale = kDivisors[std::clamp(resolutionSeg_->currentIndex(), 0, 3)];
     r.config.magnification = magControls_->collectParams();
     r.fileFps = fileFpsSpin_->value();

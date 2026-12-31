@@ -17,7 +17,7 @@ namespace livim {
 namespace theme {
 namespace {
 
-// QSS template; @tokens are substituted from the active ThemePalette in styleSheet().
+// styleSheet() replaces the @tokens.
 constexpr const char* kStyleTemplate = R"QSS(
 QToolTip {
     background: @surface2;
@@ -27,7 +27,6 @@ QToolTip {
     padding: 5px 8px;
 }
 
-/* --- Buttons --- */
 QPushButton {
     background: @raised;
     color: @text;
@@ -39,12 +38,11 @@ QPushButton:hover    { border-color: @accent; }
 QPushButton:pressed  { background: @surface2; }
 QPushButton:checked  { background: @accent; color: @accentInk; border-color: transparent; }
 QPushButton:disabled { color: @faint; border-color: @line; background: @surface; }
-/* Primary action: set the dynamic property `accent` = true on the widget. */
+QPushButton[compact="true"] { padding: 7px; }
 QPushButton[accent="true"]          { background: @accent; color: @accentInk; border: none; padding: 8px 14px; }
 QPushButton[accent="true"]:hover    { background: @accent; }
 QPushButton[accent="true"]:disabled { background: @surface2; color: @faint; }
 
-/* --- Combo / spin / line edits --- */
 QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {
     background: @field;
     color: @text;
@@ -58,11 +56,9 @@ QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QLineEdit:hover { border-
 QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus { border-color: @accent; }
 QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { color: @faint; }
 QComboBox::drop-down { border: none; width: 20px; }
-/* Our combo styling otherwise trips Qt's scrolling-popup mode, which clipped 3-item combos to
-   2-of-3. combobox-popup: 0 lists items up to maxVisibleItems instead, with no scroller. */
+/* Otherwise Qt uses a scrolling popup that cuts off items. */
 QComboBox { combobox-popup: 0; }
-/* Styling ::drop-down suppresses the native arrow, so supply a themed chevron; styleSheet()
-   generates it to a cache file and substitutes the path for @chevron. */
+/* Styling ::drop-down removes the native arrow. styleSheet() generates the image for @chevron. */
 QComboBox::down-arrow { image: url("@chevron"); width: 12px; height: 12px; }
 QComboBox QAbstractItemView {
     background: @surface2;
@@ -75,7 +71,6 @@ QComboBox QAbstractItemView {
     padding: 4px;
 }
 
-/* --- Check / radio --- */
 QCheckBox, QRadioButton { color: @text; spacing: 8px; }
 QCheckBox::indicator, QRadioButton::indicator { width: 16px; height: 16px; }
 QCheckBox::indicator {
@@ -85,11 +80,9 @@ QCheckBox::indicator:hover    { border-color: @accent; }
 QCheckBox::indicator:checked  { background: @accent; border-color: transparent; }
 QCheckBox:disabled            { color: @faint; }
 
-/* --- Inspector labels --- */
 QLabel#sectionHeading { color: @dim; font-weight: 700; }
 QLabel#fieldLabel { color: @dim; }
 
-/* --- Group box (inspector sections) --- */
 QGroupBox {
     border: 1px solid @line;
     border-radius: @radius;
@@ -104,7 +97,6 @@ QGroupBox::title {
     font-weight: 700;
 }
 
-/* --- Sliders --- */
 QSlider::groove:horizontal { height: 5px; border-radius: 3px; background: @line; }
 QSlider::sub-page:horizontal { height: 5px; border-radius: 3px; background: @accent; }
 QSlider::handle:horizontal {
@@ -113,14 +105,12 @@ QSlider::handle:horizontal {
 }
 QSlider::handle:horizontal:hover { border-color: @accent; }
 
-/* --- Progress (export) --- */
 QProgressBar {
     background: @field; border: 1px solid @line; border-radius: @radiusSmall;
     text-align: center; color: @text; height: 16px;
 }
 QProgressBar::chunk { background: @accent; border-radius: 5px; }
 
-/* --- Lists (camera picker) --- */
 QListWidget {
     background: @field; border: 1px solid @line; border-radius: @radiusSmall; outline: none;
 }
@@ -128,11 +118,10 @@ QListWidget::item { padding: 7px 9px; border-radius: @radiusSmall; }
 QListWidget::item:selected { background: @accent; color: @accentInk; }
 QListWidget::item:hover:!selected { background: @surface2; }
 
-/* --- Separators (HLine = shape 4, VLine = shape 5; constrain only the thin axis) --- */
+/* HLine is shape 4, VLine shape 5. */
 QFrame[frameShape="4"] { background: @line; border: none; max-height: 1px; }
 QFrame[frameShape="5"] { background: @line; border: none; max-width: 1px; }
 
-/* --- Scrollbars --- */
 QScrollBar:vertical   { background: transparent; width: 11px; margin: 0; }
 QScrollBar:horizontal { background: transparent; height: 11px; margin: 0; }
 QScrollBar::handle:vertical   { background: @line; border-radius: 5px; min-height: 28px; }
@@ -141,13 +130,11 @@ QScrollBar::handle:hover { background: @faint; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 
-/* --- Menus / dialogs --- */
 QMenu { background: @surface2; color: @text; border: 1px solid @line; border-radius: @radius; padding: 5px; }
 QMenu::item { padding: 6px 22px; border-radius: @radiusSmall; }
 QMenu::item:selected { background: @accent; color: @accentInk; }
 QDialog { background: @bg; }
 
-/* --- Spin step buttons: slim and themed (arrows stay Fusion-drawn) --- */
 QSpinBox::up-button, QDoubleSpinBox::up-button,
 QSpinBox::down-button, QDoubleSpinBox::down-button {
     subcontrol-origin: border; width: 16px; background: @surface2; border: none;
@@ -157,37 +144,30 @@ QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-position: bottom
 QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
 QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover { background: @raised; }
 
-/* --- Round transport buttons (Play/Pause/Stop) --- */
 QPushButton#transportBtn { border-radius: 17px; padding: 0; }
 
-/* --- Numeric readout chips (SliderRow) and the stats strip: monospace, tabular --- */
 QLabel#valueReadout, QLineEdit#valueReadout, QComboBox#valueReadout, QDoubleSpinBox#valueReadout {
     color: @text; background: @field; border: 1px solid @line; border-radius: @radiusSmall;
     padding: 1px 6px;
     font-size: 11px;
     font-family: "DejaVu Sans Mono", "Cascadia Code", "Consolas", "Menlo", monospace;
 }
-/* An ID selector outranks the generic QLineEdit:focus / QComboBox:focus rules, so the accent
-   border has to be restated here. */
+/* The ID selector outranks the generic hover, focus and disabled rules, so they are repeated here. */
 QLineEdit#valueReadout:hover, QComboBox#valueReadout:hover, QDoubleSpinBox#valueReadout:hover { border-color: @accent; }
 QLineEdit#valueReadout:focus, QComboBox#valueReadout:focus, QDoubleSpinBox#valueReadout:focus { border-color: @accent; }
 QLineEdit#valueReadout:disabled, QComboBox#valueReadout:disabled, QDoubleSpinBox#valueReadout:disabled { color: @faint; }
 QComboBox#valueReadout::drop-down { border: none; width: 16px; }
-/* A styled combo's tight field padding otherwise collapses the popup's item heights so options
-   overlap and some are not listed. Unqualified on purpose: the popup view is not a QSS descendant
-   of the combo by objectName, so a `#valueReadout`-scoped rule would not reach it. */
+/* The padding of the combo otherwise makes its popup items overlap. The popup is not a descendant of the
+   combo in QSS, so this rule cannot be scoped to #valueReadout. */
 QComboBox QAbstractItemView::item { min-height: 24px; }
-/* The frequency band's beats-per-minute companion, secondary to the Hz chips below it. */
 QLabel#freqSubLabel {
     color: @dim;
     font-size: 11px;
     font-family: "DejaVu Sans Mono", "Cascadia Code", "Consolas", "Menlo", monospace;
 }
-/* --- Status strip --- */
 QWidget#statusStrip { background: @surface; border-top: 1px solid @line; }
 QWidget#statSep     { background: @line; }
 QLabel#statCaption  { color: @dim; }
-/* A CSS-drawn circle whose fill is the health colour, set via the `state` property. */
 QLabel#statDot {
     min-width: 8px; max-width: 8px; min-height: 8px; max-height: 8px; border-radius: 4px;
     background: @faint;
@@ -196,29 +176,25 @@ QLabel#statDot[state="ok"]   { background: @ok; }
 QLabel#statDot[state="warn"] { background: @accent; }
 QLabel#statDot[state="bad"]  { background: @danger; }
 QLabel#statDot[state="idle"] { background: @faint; }
-/* Calm @text when healthy, so colour only ever signals an exception. */
 QLabel#statValue               { color: @text; }
 QLabel#statValue[state="warn"] { color: @accent; }
 QLabel#statValue[state="bad"]  { color: @danger; }
 QLabel#statValue[state="idle"] { color: @faint; }
 QLabel#statHint { color: @danger; padding-left: 2px; }
-/* The Playback FPS input embedded in the strip: shared field style, slimmer padding. */
+QLabel#statNotice { color: @accent; padding-left: 8px; }
 QDoubleSpinBox#statSpin { padding: 1px 6px; }
 QLabel#statSlash        { color: @dim; }
 
-/* --- Toolbar --- */
 QToolBar#mainToolBar { background: @surface; border: none; border-bottom: 1px solid @line; spacing: 8px; padding: 7px 10px; }
 QToolBar#mainToolBar::separator { background: @line; width: 1px; margin: 5px 6px; }
 QLabel#toolbarCaption { color: @dim; }
 
-/* --- Splitter handle between the video and the inspector --- */
 QSplitter#mainSplitter::handle { background: @line; }
 QSplitter#mainSplitter::handle:hover { background: @accent; }
 )QSS";
 
 QString hex(const QColor& c) { return c.name(QColor::HexRgb); }
 
-// Session appearance state (GUI thread only).
 ColorScheme g_applied = ColorScheme::Dark;
 bool g_following = true;
 
@@ -238,7 +214,7 @@ ThemePalette palette(ColorScheme scheme) {
         p.field     = QColor("#0F0C09");
         p.accent    = QColor("#F4A23C"); // ember amber
         p.accent2   = QColor("#F0476E"); // rose (gradients only)
-        p.accentInk = QColor("#2A1505"); // dark ink on the amber accent
+        p.accentInk = QColor("#2A1505");
         p.ok        = QColor("#8FCB8A");
         p.danger    = QColor("#F2606B");
     } else {
@@ -263,7 +239,7 @@ ThemePalette palette(ColorScheme scheme) {
 QString styleSheet(const ThemePalette& p) {
     QString s = QString::fromUtf8(kStyleTemplate);
     s.replace("@bg", hex(p.bg));
-    s.replace("@surface2", hex(p.surface2)); // before @surface so the longer token wins
+    s.replace("@surface2", hex(p.surface2)); // before @surface, which is a prefix of it
     s.replace("@surface", hex(p.surface));
     s.replace("@raised", hex(p.raised));
     s.replace("@line", hex(p.line));
@@ -271,7 +247,7 @@ QString styleSheet(const ThemePalette& p) {
     s.replace("@dim", hex(p.dim));
     s.replace("@faint", hex(p.faint));
     s.replace("@field", hex(p.field));
-    s.replace("@accentInk", hex(p.accentInk)); // before @accent2/@accent
+    s.replace("@accentInk", hex(p.accentInk)); // before @accent, which is a prefix of it
     s.replace("@accent2", hex(p.accent2));
     s.replace("@accent", hex(p.accent));
     s.replace("@ok", hex(p.ok));
@@ -279,8 +255,7 @@ QString styleSheet(const ThemePalette& p) {
     s.replace("@radiusSmall", QString::number(metrics::radiusSmall) + "px");
     s.replace("@radius", QString::number(metrics::radius) + "px");
 
-    // QSS url() needs a real file, so paint the chevron and cache it to disk. QImage, not QPixmap:
-    // a QPixmap can come back null this early, before any window exists.
+    // QSS url() needs a file. QImage, because a QPixmap can be null before any window exists.
     QImage arrow(24, 24, QImage::Format_ARGB32_Premultiplied);
     arrow.fill(Qt::transparent);
     {
@@ -294,11 +269,11 @@ QString styleSheet(const ThemePalette& p) {
         chevron << QPointF(7, 10) << QPointF(12, 15) << QPointF(17, 10);
         ap.drawPolyline(chevron);
     }
-    // Must stay XPM: this Qt build has no PNG/JPEG codecs; XPM is a QtGui built-in.
+    // This Qt build has no PNG or JPEG codec. XPM is built into QtGui.
     const QString cacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     QDir().mkpath(cacheDir);
     QString arrowPath = cacheDir + "/livim-combo-arrow.xpm";
-    if (!arrow.save(arrowPath, "XPM")) arrowPath.clear(); // better no arrow than a broken path
+    if (!arrow.save(arrowPath, "XPM")) arrowPath.clear(); // no arrow is better than a broken path
     s.replace("@chevron", arrowPath);
     return s;
 }
@@ -306,7 +281,7 @@ QString styleSheet(const ThemePalette& p) {
 void apply(QApplication& app, ColorScheme scheme) {
     const ThemePalette p = palette(scheme);
 
-    // Fusion is identical on every OS and fully honours QSS.
+    // Fusion looks the same on every OS and fully supports QSS.
     QApplication::setStyle(QStyleFactory::create("Fusion"));
 
     const bool dark = scheme == ColorScheme::Dark;
@@ -333,7 +308,7 @@ void apply(QApplication& app, ColorScheme scheme) {
     pal.setColor(QPalette::Disabled, QPalette::ButtonText, p.faint);
     app.setPalette(pal);
 
-    // OS-provided faces only: SF Pro / Segoe are not redistributable. Qt picks the first that resolves.
+    // Fonts of the OS only: SF Pro and Segoe may not be redistributed.
     QFont uiFont = app.font();
     uiFont.setFamilies({QStringLiteral("Inter"), QStringLiteral("SF Pro Text"),
                         QStringLiteral("Segoe UI Variable Text"), QStringLiteral("Segoe UI"),

@@ -5,6 +5,8 @@
 #include <utility>
 
 #include "core/Instrumentation.hpp"
+#include "core/Log.hpp"
+#include "source/CaptureInfo.hpp"
 
 namespace livim {
 
@@ -12,24 +14,31 @@ FileSource::FileSource(std::string path, FrameQueue* out, FramePool* pool, Instr
     : SourceBase(out, pool, instr), path_(std::move(path)) {}
 
 bool FileSource::open() {
-    if (!cap_.open(path_)) return false;
+    if (!cap_.open(path_)) {
+        LIVIM_LOG_ERROR("cannot open " << path_);
+        return false;
+    }
     const double fps = cap_.get(cv::CAP_PROP_FPS);
-    reportedFps_ = (fps > 1.0) ? fps : 30.0; // fall back to 30 when unreported
+    reportedFps_ = (fps > 1.0) ? fps : 30.0;
     frameIntervalUs_ = 1'000'000.0 / reportedFps_;
 
-    // Containers reporting a 0/garbage frame count disable the timeline (seekable() == false).
+    // A count of 0 disables the timeline, see seekable().
     const double count = cap_.get(cv::CAP_PROP_FRAME_COUNT);
     frameCount_ = count > 0.0 ? static_cast<std::int64_t>(count) : 0;
-    outFrame_.store(-1, std::memory_order_release); // default: to the end
+    outFrame_.store(-1, std::memory_order_release);
 
-    // Probe channels/size once (OpenCV only reveals them by decoding a frame); rewind afterwards.
+    LIVIM_LOG_INFO("opened " << path_ << ": " << captureInfo(cap_) << ", " << count << " frames");
+
+    // OpenCV opens files whose codec it cannot decode, and reveals channels and size only with a frame.
     cv::Mat probe;
-    if (cap_.read(probe)) {
-        setNativeChannels(probe.channels());
-        setNativeSize(probe.cols, probe.rows);
-        cap_.set(cv::CAP_PROP_POS_FRAMES, 0);
+    if (!cap_.read(probe) || probe.empty()) {
+        LIVIM_LOG_ERROR("cannot decode the first frame");
+        return false;
     }
-    pos_ = 0;
+    setNativeChannels(probe.channels());
+    setNativeSize(probe.cols, probe.rows);
+    cap_.set(cv::CAP_PROP_POS_FRAMES, 0);
+    nextFrame_ = 0;
     return true;
 }
 
@@ -44,7 +53,7 @@ void FileSource::seekFrame(std::int64_t frame) {
     const std::int64_t hi = std::max<std::int64_t>(in, effectiveOut() - 1);
     reachedEnd_.store(false, std::memory_order_release);
     pendingSeekFrame_.store(std::clamp<std::int64_t>(frame, in, hi), std::memory_order_release);
-    wakePauseWaiters(); // so a paused thread wakes and renders the scrubbed frame
+    wakePauseWaiters(); // a paused thread has to render the new frame
 }
 
 void FileSource::setInOut(std::int64_t in, std::int64_t out) {
@@ -56,9 +65,23 @@ void FileSource::setInOut(std::int64_t in, std::int64_t out) {
     outFrame_.store(o, std::memory_order_release);
 }
 
+void FileSource::jumpTo(std::int64_t frame) {
+    nextFrame_ = frame;
+    cap_.set(cv::CAP_PROP_POS_FRAMES, static_cast<double>(frame));
+    beginSegment();
+    resetPacing();
+}
+
+void FileSource::parkAtEnd(std::int64_t lastFrame) {
+    currentFrame_.store(std::max<std::int64_t>(0, lastFrame), std::memory_order_release);
+    // Pause first: a play() that sees reachedEnd_ must not be paused again by this thread.
+    pause();
+    reachedEnd_.store(true, std::memory_order_release);
+    resetPacing();
+}
+
 void FileSource::run() {
     while (!stopRequested()) {
-        // Also wake on a pending seek so the user can scrub while paused.
         const Clock::duration paused =
             waitWhilePaused([this] { return pendingSeekFrame_.load(std::memory_order_acquire) >= 0; });
         if (stopRequested()) break;
@@ -68,67 +91,51 @@ void FileSource::run() {
         const bool didSeek = seekTo >= 0;
         if (didSeek) {
             const std::int64_t maxFrame = frameCount_ > 0 ? frameCount_ - 1 : seekTo;
-            pos_ = std::clamp<std::int64_t>(seekTo, 0, std::max<std::int64_t>(0, maxFrame));
-            cap_.set(cv::CAP_PROP_POS_FRAMES, static_cast<double>(pos_));
-            resetPacing();
+            jumpTo(std::clamp<std::int64_t>(seekTo, 0, std::max<std::int64_t>(0, maxFrame)));
             reachedEnd_.store(false, std::memory_order_release);
         }
 
         const bool isPaused = this->paused();
-        if (isPaused && !didSeek) continue; // paused, nothing to scrub
+        if (isPaused && !didSeek) continue;
 
-        // Enforce the OUT bound: loop back to IN, or park at the out-point.
-        if (!isPaused && pos_ >= effectiveOut()) {
-            if (loop_.load(std::memory_order_acquire)) {
-                pos_ = inFrame_.load(std::memory_order_acquire);
-                cap_.set(cv::CAP_PROP_POS_FRAMES, static_cast<double>(pos_));
-                resetPacing();
-            } else {
-                reachedEnd_.store(true, std::memory_order_release);
-                currentFrame_.store(std::max<std::int64_t>(0, effectiveOut() - 1),
-                                    std::memory_order_release);
-                pause();
-                resetPacing();
+        const bool looping = loop_.load(std::memory_order_acquire) && !isPaused;
+        const std::int64_t in = inFrame_.load(std::memory_order_acquire);
+        if (!isPaused && nextFrame_ >= effectiveOut()) {
+            if (!looping) {
+                parkAtEnd(effectiveOut() - 1);
                 continue;
             }
+            jumpTo(in);
         }
 
         MutableFrameRef frame = acquireFrame();
-        if (!frame) break; // pool stopped
+        if (!frame) break;
 
-        if (!cap_.read(frame->image)) {
-            if (loop_.load(std::memory_order_acquire) && !isPaused) {
-                pos_ = inFrame_.load(std::memory_order_acquire);
-                cap_.set(cv::CAP_PROP_POS_FRAMES, static_cast<double>(pos_));
-                resetPacing();
+        if (!cap_.read(frame->cpu)) {
+            if (nextFrame_ < frameCount_)
+                LIVIM_LOG_WARNING("cannot read frame " << nextFrame_ << " of " << frameCount_
+                                                       << ", treating it as the end");
+            // An unreadable in-point would loop forever without delivering a frame.
+            if (looping && nextFrame_ != in) {
+                jumpTo(in);
                 continue;
             }
-            // Natural EOF (non-looping): park at the end, stay alive so the user can still scrub.
-            reachedEnd_.store(true, std::memory_order_release);
-            if (frameCount_ > 0) currentFrame_.store(frameCount_ - 1, std::memory_order_release);
-            pause();
-            resetPacing();
+            parkAtEnd(frameCount_ > 0 ? frameCount_ - 1 : nextFrame_ - 1);
             continue;
         }
 
-        const std::int64_t emitted = pos_;
-        ++pos_;
+        const std::int64_t emitted = nextFrame_;
+        ++nextFrame_;
 
-        // Drop a scrub-induced frame superseded by a newer pending seek.
+        // A newer seek has already replaced this frame.
         if (didSeek && pendingSeekFrame_.load(std::memory_order_acquire) >= 0) continue;
 
-        frame->seq = seq_++;
-        frame->captureTs = now();
-        frame->width = frame->image.cols;
-        frame->height = frame->image.rows;
-        const int channels = frame->image.channels();
-        frame->format = (channels == 1) ? PixelFormat::Gray8 : PixelFormat::BGR8;
-        setNativeChannels(channels);
+        stampFrame(*frame);
         frame->ptsUs = static_cast<std::int64_t>(static_cast<double>(emitted) * frameIntervalUs_);
         currentFrame_.store(emitted, std::memory_order_release);
 
         if (instr_) instr_->onCaptured();
-        if (!isPaused) paceFrame(); // scrub previews emit immediately, never paced
+        if (!isPaused) paceFrame();
         if (!emit(std::move(frame))) break;
     }
 }

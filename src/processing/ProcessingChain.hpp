@@ -2,6 +2,8 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -15,16 +17,16 @@ namespace livim {
 class LatestFrameMailbox;
 class Instrumentation;
 
-// Owns one thread that pulls frames in order from the source queue, runs them through an ordered
-// list of IProcessors, and publishes to the display mailbox. May parallelize WITHIN a frame, but
-// never pipelines frame N and N+1 across threads (would add latency and force reordering).
+// Runs the processors on its own thread, one frame at a time, because the temporal filters need the
+// frames in order.
 class ProcessingChain {
 public:
     ProcessingChain(FrameQueue* in, LatestFrameMailbox* out, Instrumentation* instr,
                     AtomicConfig<ProcessorConfig>* config);
     ~ProcessingChain();
 
-    void setProcessors(std::vector<std::unique_ptr<IProcessor>> procs);
+    // Can be called while running. Takes effect at the next frame.
+    void setProcessors(std::vector<std::unique_ptr<IProcessor>> procs, MemSpace rendererSpace);
 
     void start();
     void stop();
@@ -37,7 +39,10 @@ private:
     Instrumentation* instr_;
     AtomicConfig<ProcessorConfig>* config_;
 
-    std::vector<std::unique_ptr<IProcessor>> chain_;
+    std::mutex pendingMu_;
+    std::optional<std::vector<std::unique_ptr<IProcessor>>> pending_;
+
+    std::vector<std::unique_ptr<IProcessor>> chain_; // processing thread only
     std::thread thread_;
     std::atomic<bool> stop_{false};
 };

@@ -1,4 +1,4 @@
-# RPM %postun: remove the /usr symlinks only on final erase ($1 = 0; $1 = 1 means upgrade).
+# Removes the links in /usr. $1 is 0 on removal and 1 on an upgrade.
 ICON_SIZES="16 32 48 64 128 256 512"
 
 if [ "$1" = "0" ]; then

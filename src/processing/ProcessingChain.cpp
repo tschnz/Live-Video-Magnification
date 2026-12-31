@@ -1,11 +1,14 @@
 #include "processing/ProcessingChain.hpp"
 
 #include <chrono>
+#include <string>
 #include <utility>
 
 #include "core/Instrumentation.hpp"
 #include "core/LatestFrameMailbox.hpp"
+#include "core/Log.hpp"
 #include "processing/ChainBuilder.hpp"
+#include "processing/ConfigArgs.hpp"
 
 namespace livim {
 
@@ -15,8 +18,11 @@ ProcessingChain::ProcessingChain(FrameQueue* in, LatestFrameMailbox* out, Instru
 
 ProcessingChain::~ProcessingChain() { stop(); }
 
-void ProcessingChain::setProcessors(std::vector<std::unique_ptr<IProcessor>> procs) {
-    chain_ = std::move(procs);
+void ProcessingChain::setProcessors(std::vector<std::unique_ptr<IProcessor>> procs,
+                                    MemSpace rendererSpace) {
+    auto chain = insertSpaceBoundaries(std::move(procs), rendererSpace);
+    std::lock_guard<std::mutex> lg(pendingMu_);
+    pending_ = std::move(chain);
 }
 
 void ProcessingChain::start() {
@@ -27,14 +33,21 @@ void ProcessingChain::start() {
 
 void ProcessingChain::stop() {
     stop_.store(true, std::memory_order_release);
-    if (in_) in_->stop(); // unblock a pop() that is waiting for the next frame
+    if (in_) in_->stop(); // unblocks pop()
     if (thread_.joinable()) thread_.join();
 }
 
 void ProcessingChain::run() {
     FrameRef in;
+    std::string loggedError; // the same error usually repeats on every frame
     while (!stop_.load(std::memory_order_acquire)) {
         if (!in_->pop(in)) break;
+
+        {
+            std::lock_guard<std::mutex> lg(pendingMu_);
+            if (pending_) chain_ = std::move(*pending_);
+            pending_.reset();
+        }
 
         const std::shared_ptr<const ProcessorConfig> cfg = config_->read();
 
@@ -42,14 +55,18 @@ void ProcessingChain::run() {
             FrameRef original;
             const FrameRef cur = runChainOnce(chain_, in, *cfg, original);
 
-            // Publish both in one object so the two panes are always the SAME frame.
             auto pair = std::make_shared<DisplayFrame>();
             pair->processed = cur;
             pair->original = original;
+            pair->processRoi = processRoi(*cfg, original);
             out_->publish(std::move(pair));
-        } catch (const std::exception&) {
-            // A stage threw: don't let it std::terminate the app. Reset the stateful stages (a
-            // mid-frame throw can leave temporal state half-updated) and publish the input frame.
+        } catch (const std::exception& e) {
+            if (loggedError != e.what()) {
+                loggedError = e.what();
+                LIVIM_LOG_ERROR("processing failed on frame " << in->seq << " (" << in->width << 'x' << in->height
+                                << "): " << loggedError << "; settings: " << configArgs(*cfg));
+            }
+            // The throw may have left temporal state half updated. Show the unprocessed frame instead.
             if (instr_) instr_->onProcessingError();
             for (auto& p : chain_) p->reset();
             auto pair = std::make_shared<DisplayFrame>();

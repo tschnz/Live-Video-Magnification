@@ -9,8 +9,6 @@
 
 namespace livim {
 
-// Replays an in-memory deque of raw camera frames (captured by RecordingBuffer) for export.
-// Owns the frames (moved in).
 class BufferExportFrameSource : public IExportFrameSource {
 public:
     explicit BufferExportFrameSource(std::deque<cv::Mat> frames);

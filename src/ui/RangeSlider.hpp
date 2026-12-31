@@ -4,17 +4,16 @@
 
 namespace livim {
 
-// Two-handle slider bounding a [low, high] range; values snap to a step and handles cannot cross.
-// valuesChanged() fires only on user changes; programmatic setValues() is silent.
+// The handles cannot cross. valuesChanged() fires only on user input.
 class RangeSlider : public QWidget {
     Q_OBJECT
 public:
     explicit RangeSlider(QWidget* parent = nullptr);
 
-    void   setRange(double min, double max); // clamps the current values into the new range
-    void   setStep(double step);             // value granularity the handles snap to (>0)
-    void   setLogScale(bool on);             // log pixel mapping only (needs min > 0); value/step stay linear
-    void   setValues(double low, double high); // silent; clamps to range and keeps low <= high
+    void   setRange(double min, double max); // clamps the current values
+    void   setStep(double step);
+    void   setLogScale(bool on);             // needs min > 0; values and step stay linear
+    void   setValues(double low, double high); // emits nothing
     double lowValue() const { return low_; }
     double highValue() const { return high_; }
 
@@ -39,7 +38,7 @@ private:
     int    valueToX(double v) const;
     double xToValue(int x) const;
     double snap(double v) const;
-    void   enforceGap();                // keep low_ < high_ by at least one step
+    void   enforceGap();                // at least one step
     Handle nearestHandle(int x) const;
     void   moveActiveTo(int x);
     void   nudgeActive(double delta);
@@ -51,10 +50,10 @@ private:
     double step_ = 1.0;
     double low_  = 0.0;
     double high_ = 100.0;
-    bool   log_  = false; // logarithmic pixel axis when set and min_ > 0
+    bool   log_  = false;
     Handle drag_   = Handle::None;
     Handle hover_  = Handle::None;
-    Handle active_ = Handle::High; // the handle keyboard arrows adjust
+    Handle active_ = Handle::High; // moved by the arrow keys
 };
 
 } // namespace livim

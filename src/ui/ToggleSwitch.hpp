@@ -7,10 +7,9 @@ class QPropertyAnimation;
 
 namespace livim {
 
-// iOS/macOS-style pill toggle: a checkable QAbstractButton with an animated sliding knob.
 class ToggleSwitch : public QAbstractButton {
     Q_OBJECT
-    // 0 = knob fully left (off), 1 = fully right (on). Animated; not the logical state.
+    // Animated knob position from 0 (off) to 1 (on).
     Q_PROPERTY(qreal position READ position WRITE setPosition)
 
 public:
@@ -30,7 +29,7 @@ protected:
 private:
     void animateTo(bool on);
 
-    qreal              pos_ = 0.0;       // animated knob position, [0, 1]
+    qreal              pos_ = 0.0;
     bool               hovered_ = false;
     QPropertyAnimation* anim_ = nullptr;
 };

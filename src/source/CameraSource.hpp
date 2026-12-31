@@ -4,15 +4,15 @@
 
 #include <opencv2/videoio.hpp>
 
+#include "source/CameraEnumerator.hpp"
 #include "source/SourceBase.hpp"
 
 namespace livim {
 
-// Captures from a webcam, free-running at the camera's delivery rate, pushing every frame losslessly
-// (BLOCK). Do NOT set CAP_PROP_BUFFERSIZE=1: dropping frames corrupts the temporal magnification.
+// Do not set CAP_PROP_BUFFERSIZE=1: dropped frames corrupt the temporal filters.
 class CameraSource : public SourceBase {
 public:
-    CameraSource(int deviceIndex, FrameQueue* out, FramePool* pool, Instrumentation* instr);
+    CameraSource(CameraDevice device, FrameQueue* out, FramePool* pool, Instrumentation* instr);
 
     SourceKind kind() const override { return SourceKind::Camera; }
     bool open() override;
@@ -23,9 +23,8 @@ protected:
     void run() override;
 
 private:
-    int deviceIndex_;
+    CameraDevice device_;
     cv::VideoCapture cap_;
-    std::uint64_t seq_ = 0;
     double reportedFps_ = 0.0;
 };
 

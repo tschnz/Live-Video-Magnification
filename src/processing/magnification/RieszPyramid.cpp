@@ -1,150 +1,133 @@
 #include "processing/magnification/RieszPyramid.hpp"
 
-#include <cassert>
+#include <algorithm>
 #include <cmath>
 
+#include <opencv2/imgproc.hpp>
+
 namespace livim {
+namespace {
 
-void arcCos(const cv::Mat& X, cv::Mat& result) {
-    assert(X.isContinuous() && result.isContinuous());
-    const float* const pX = X.ptr<float>(0);
-    float* const pResult = result.ptr<float>(0);
-    const int count = X.rows * X.cols;
+// Below this blurred amplitude, in luminance [0,1], an area counts as flat and its phase fades to 0.
+constexpr float kAmplitudeKnee = 1e-3f;
 
-    for (int i = 0; i < count; ++i) {
-        if (pX[i] < -1.0) {
-            pResult[i] = -1.0;
-        } else if (pX[i] > 1.0) {
-            pResult[i] = 1.0;
-        } else {
-            pResult[i] = acosf(pX[i]);
-        }
+cv::Mat filterReflect(const cv::Mat& src, const cv::Mat& kernel) {
+    cv::Mat dst;
+    cv::filter2D(src, dst, CV_32FC1, kernel, cv::Point(-1, -1), 0, cv::BORDER_REFLECT_101);
+    return dst;
+}
+
+} // namespace
+
+cv::Mat subsample(const cv::Mat& img) {
+    CV_Assert(img.type() == CV_32FC1);
+    cv::Mat out((img.rows + 1) / 2, (img.cols + 1) / 2, CV_32FC1);
+    for (int y = 0; y < out.rows; ++y) {
+        const float* src = img.ptr<float>(2 * y);
+        float* dst = out.ptr<float>(y);
+        for (int x = 0; x < out.cols; ++x) dst[x] = src[2 * x];
     }
+    return out;
 }
 
-void cosSin(const cv::Mat& X, CompExpMat& result) {
-    assert(X.isContinuous());
-    cos(result) = cv::Mat::zeros(X.size(), CV_32FC1);
-    sin(result) = cv::Mat::zeros(X.size(), CV_32FC1);
-    assert(cos(result).isContinuous() && sin(result).isContinuous());
-    const float* const pX = X.ptr<float>(0);
-    float* const pCosX = cos(result).ptr<float>(0);
-    float* const pSinX = sin(result).ptr<float>(0);
-    const int count = X.rows * X.cols;
-    for (int i = 0; i < count; ++i) {
-        pCosX[i] = cosf(pX[i]);
-        pSinX[i] = sinf(pX[i]);
+cv::Mat injectZerosEven(const cv::Mat& img) {
+    CV_Assert(img.type() == CV_32FC1);
+    cv::Mat out = cv::Mat::zeros(img.size(), CV_32FC1);
+    for (int y = 0; y < img.rows; y += 2) {
+        const float* src = img.ptr<float>(y);
+        float* dst = out.ptr<float>(y);
+        for (int x = 0; x < img.cols; x += 2) dst[x] = src[x];
     }
+    return out;
 }
 
-RieszPyramidLevel::RieszPyramidLevel() {}
-RieszPyramidLevel::~RieszPyramidLevel() {}
-RieszPyramidLevel::RieszPyramidLevel(const RieszPyramidLevel& other) {
-    other.itsLowpass.copyTo(itsLowpass);
-    real(other.itsRiesz).copyTo(real(itsRiesz));
-    imag(other.itsRiesz).copyTo(imag(itsRiesz));
-    cos(other.itsPhaseDiff).copyTo(cos(itsPhaseDiff));
-    sin(other.itsPhaseDiff).copyTo(sin(itsPhaseDiff));
-    other.itsAmplitude.copyTo(itsAmplitude);
-    other.itsAmplitudeBlurred.copyTo(itsAmplitudeBlurred);
-}
-
-RieszPyramidLevel& RieszPyramidLevel::operator=(const RieszPyramidLevel& other) {
-    if (this != &other) {
-        other.itsLowpass.copyTo(itsLowpass);
-        real(other.itsRiesz).copyTo(real(itsRiesz));
-        imag(other.itsRiesz).copyTo(imag(itsRiesz));
-        cos(other.itsPhaseDiff).copyTo(cos(itsPhaseDiff));
-        sin(other.itsPhaseDiff).copyTo(sin(itsPhaseDiff));
-        other.itsAmplitude.copyTo(itsAmplitude);
-        other.itsAmplitudeBlurred.copyTo(itsAmplitudeBlurred);
-    }
-
-    return *this;
-}
-
-void RieszPyramidLevel::build(const cv::Mat& octave, const int lvl) {
-    itsSize = octave.size();
-    itsLvl = lvl;
-    // Riesz band filter; also defined elsewhere as [-0.5, 0, 0.5] or
-    // [[-0.12,0,0.12],[-0.34,0,0.34],[-0.12,0,0.12]].
-    static const cv::Mat realK = (cv::Mat_<float>(1, 5) << -0.2, -0.48, 0, 0.48, 0.2);
+void RieszPyramidLevel::build(const cv::Mat& band) {
+    // Other sources use [-0.5, 0, 0.5] or [[-0.12,0,0.12],[-0.34,0,0.34],[-0.12,0,0.12]].
+    static const cv::Mat realK = (cv::Mat_<float>(1, 5) << -0.2f, -0.48f, 0.f, 0.48f, 0.2f);
     static const cv::Mat imagK = realK.t();
-    itsLowpass = octave;
-    cv::filter2D(itsLowpass, real(itsRiesz), itsLowpass.depth(), realK, cv::Point(-1, -1), 0,
-                 cv::BORDER_REFLECT_101);
-    cv::filter2D(itsLowpass, imag(itsRiesz), itsLowpass.depth(), imagK, cv::Point(-1, -1), 0,
-                 cv::BORDER_REFLECT_101);
+    itsLowpass = band;
+    real(itsRiesz) = filterReflect(itsLowpass, realK);
+    imag(itsRiesz) = filterReflect(itsLowpass, imagK);
 }
 
 // See https://people.csail.mit.edu/nwadhwa/riesz-pyramid/pseudocode.pdf
 void RieszPyramidLevel::computePhaseDifferenceAndAmplitude(const RieszPyramidLevel& prior) {
-    cv::Mat qConjProdReal = itsLowpass.mul(prior.itsLowpass) +
-                            cos(itsRiesz).mul(cos(prior.itsRiesz)) +
-                            sin(itsRiesz).mul(sin(prior.itsRiesz));
+    const cv::Size size = itsLowpass.size();
+    cos(itsPhaseDiff).create(size, CV_32FC1);
+    sin(itsPhaseDiff).create(size, CV_32FC1);
+    itsAmplitude.create(size, CV_32FC1);
 
-    CompExpMat qConjProd = (prior.itsRiesz * (itsLowpass * (-1.f))) + (itsRiesz * prior.itsLowpass);
-
-    // Quaternion logarithm.
-    cv::Mat qConjProdXYsquared = square(qConjProd);
-    cv::Mat qConjProdAmplitude;
-    cv::sqrt(qConjProdReal.mul(qConjProdReal) + qConjProdXYsquared, qConjProdAmplitude);
-
-    cv::Mat phaseDifference_tmp;
-    cv::divide(qConjProdReal, qConjProdAmplitude, phaseDifference_tmp);
-
-    cv::Mat phaseDifference = cv::Mat(phaseDifference_tmp.size(), phaseDifference_tmp.type());
-    arcCos(phaseDifference_tmp, phaseDifference);
-
-    cv::Mat qConjProdXYsquaredSqrt;
-    cv::sqrt(qConjProdXYsquared, qConjProdXYsquaredSqrt);
-
-    CompExpMat orientation = qConjProd / qConjProdXYsquaredSqrt;
-
-    itsPhaseDiff = orientation * phaseDifference;
-    cv::patchNaNs(cos(itsPhaseDiff), 0.0);
-    cv::patchNaNs(sin(itsPhaseDiff), 0.0);
-
-    cv::sqrt(qConjProdAmplitude, itsAmplitude);
-
+    cv::parallel_for_(cv::Range(0, itsLowpass.rows), [&](const cv::Range& rows) {
+        for (int y = rows.start; y < rows.end; ++y) {
+            const float* lp = itsLowpass.ptr<float>(y);
+            const float* rx = itsRiesz.first.ptr<float>(y);
+            const float* ry = itsRiesz.second.ptr<float>(y);
+            const float* priorLp = prior.itsLowpass.ptr<float>(y);
+            const float* priorRx = prior.itsRiesz.first.ptr<float>(y);
+            const float* priorRy = prior.itsRiesz.second.ptr<float>(y);
+            float* phaseX = itsPhaseDiff.first.ptr<float>(y);
+            float* phaseY = itsPhaseDiff.second.ptr<float>(y);
+            float* amplitude = itsAmplitude.ptr<float>(y);
+            for (int x = 0; x < itsLowpass.cols; ++x) {
+                const float qReal = lp[x] * priorLp[x] + rx[x] * priorRx[x] + ry[x] * priorRy[x];
+                const float qX = rx[x] * priorLp[x] - priorRx[x] * lp[x];
+                const float qY = ry[x] * priorLp[x] - priorRy[x] * lp[x];
+                const float qXYsquared = qX * qX + qY * qY;
+                const float qXY = std::sqrt(qXYsquared);
+                // qXY scales with the motion, so an epsilon would suppress small motion. acos() would too: in
+                // float it cannot resolve angles below 3.5e-4 rad.
+                const float phasePerXY = qXY > 0.f ? std::atan2(qXY, qReal) / qXY : 0.f;
+                phaseX[x] = qX * phasePerXY;
+                phaseY[x] = qY * phasePerXY;
+                amplitude[x] = std::sqrt(std::sqrt(qReal * qReal + qXYsquared));
+            }
+        }
+    });
     cv::GaussianBlur(itsAmplitude, itsAmplitudeBlurred, cv::Size(13, 13), 3.0);
 }
 
-// Normalize the phase change of this level into result.
-void RieszPyramidLevel::normalize(CompExpMat& result) {
-    static const double sigma = 3.0;
-    static const int aperture = static_cast<int>(1.0 + 4.0 * sigma);
-    static const cv::Mat kernel = cv::getGaussianKernel(aperture, sigma, CV_32FC1);
-    const CompExpMat change = itsHighpassIIR - itsLowpassIIR;
-    cos(result) = cos(change).mul(itsAmplitude);
-    sin(result) = sin(change).mul(itsAmplitude);
-    cv::sepFilter2D(cos(result), cos(result), -1, kernel, kernel, cv::Point(-1, -1), 0,
-                    cv::BORDER_REFLECT_101);
-    cv::sepFilter2D(sin(result), sin(result), -1, kernel, kernel, cv::Point(-1, -1), 0,
-                    cv::BORDER_REFLECT_101);
-    cv::divide(cos(result), itsAmplitudeBlurred, cos(result));
-    cv::divide(sin(result), itsAmplitudeBlurred, sin(result));
+CompExpMat RieszPyramidLevel::weightedPhaseChange() const {
+    static const cv::Mat kernel = cv::getGaussianKernel(13, 3.0, CV_32FC1);
+    CompExpMat change;
+    cv::subtract(cos(itsHighpassIIR), cos(itsLowpassIIR), cos(change));
+    cv::subtract(sin(itsHighpassIIR), sin(itsLowpassIIR), sin(change));
+    for (cv::Mat* m : {&cos(change), &sin(change)}) {
+        cv::multiply(*m, itsAmplitude, *m);
+        cv::sepFilter2D(*m, *m, -1, kernel, kernel, cv::Point(-1, -1), 0, cv::BORDER_REFLECT_101);
+    }
+    return change;
 }
 
 void RieszPyramidLevel::amplify(double alpha, double threshold) {
-    CompExpMat temp;
-    normalize(temp);
+    const CompExpMat change = weightedPhaseChange();
+    const float gain = static_cast<float>(alpha);
+    const float maxPhase = static_cast<float>(threshold);
 
-    cv::Mat MagV = square(temp);
-    cv::sqrt(MagV, MagV);
-    cv::Mat MagV2 = MagV * alpha;
-    cv::threshold(MagV2, MagV2, threshold, 0, cv::THRESH_TRUNC);
-    CompExpMat phaseDiff;
-    cosSin(MagV2, phaseDiff);
-    cv::Mat pair = real(itsRiesz).mul(cos(temp)) + imag(itsRiesz).mul(sin(temp));
-    cv::divide(pair, MagV, pair);
-    cv::patchNaNs(pair, 0.0);
-
-    itsLowpass = itsLowpass.mul(cos(phaseDiff)) - pair.mul(sin(phaseDiff));
+    cv::parallel_for_(cv::Range(0, itsLowpass.rows), [&](const cv::Range& rows) {
+        for (int y = rows.start; y < rows.end; ++y) {
+            const float* changeX = change.first.ptr<float>(y);
+            const float* changeY = change.second.ptr<float>(y);
+            const float* blurred = itsAmplitudeBlurred.ptr<float>(y);
+            const float* rx = itsRiesz.first.ptr<float>(y);
+            const float* ry = itsRiesz.second.ptr<float>(y);
+            float* lp = itsLowpass.ptr<float>(y);
+            for (int x = 0; x < itsLowpass.cols; ++x) {
+                const float perAmplitude =
+                    blurred[x] / (blurred[x] * blurred[x] + kAmplitudeKnee * kAmplitudeKnee);
+                const float phaseX = changeX[x] * perAmplitude;
+                const float phaseY = changeY[x] * perAmplitude;
+                const float phase = std::sqrt(phaseX * phaseX + phaseY * phaseY);
+                const float amplified = std::min(phase * gain, maxPhase);
+                const float sinPerPhase = phase > 0.f ? std::sin(amplified) / phase : 0.f;
+                lp[x] = lp[x] * std::cos(amplified) -
+                        (rx[x] * phaseX + ry[x] * phaseY) * sinPerPhase;
+            }
+        }
+    });
 }
 
 RieszPyramid::RieszPyramid() {
-    this->lowPassFilter =
+    lowPassFilter =
         (cv::Mat_<float>(9, 9) << -0.0001, -0.0007, -0.0023, -0.0046, -0.0057, -0.0046, -0.0023,
          -0.0007, -0.0001, -0.0007, -0.0030, -0.0047, -0.0025, -0.0003, -0.0025, -0.0047, -0.0030,
          -0.0007, -0.0023, -0.0047, 0.0054, 0.0272, 0.0387, 0.0272, 0.0054, -0.0047, -0.0023,
@@ -155,7 +138,7 @@ RieszPyramid::RieszPyramid() {
          -0.0003, -0.0025, -0.0047, -0.0030, -0.0007, -0.0001, -0.0007, -0.0023, -0.0046, -0.0057,
          -0.0046, -0.0023, -0.0007, -0.0001);
 
-    this->highPassFilter =
+    highPassFilter =
         (cv::Mat_<float>(9, 9) << 0.0000, 0.0003, 0.0011, 0.0022, 0.0027, 0.0022, 0.0011, 0.0003,
          0.0000, 0.0003, 0.0020, 0.0059, 0.0103, 0.0123, 0.0103, 0.0059, 0.0020, 0.0003, 0.0011,
          0.0059, 0.0151, 0.0249, 0.0292, 0.0249, 0.0151, 0.0059, 0.0011, 0.0022, 0.0103, 0.0249,
@@ -165,177 +148,63 @@ RieszPyramid::RieszPyramid() {
          0.0003, 0.0020, 0.0059, 0.0103, 0.0123, 0.0103, 0.0059, 0.0020, 0.0003, 0.0000, 0.0003,
          0.0011, 0.0022, 0.0027, 0.0022, 0.0011, 0.0003, 0.0000);
 }
-RieszPyramid::~RieszPyramid() {}
-RieszPyramid::RieszPyramid(const RieszPyramid& other) {
-    this->numLevels = other.numLevels;
-    this->pyrLevels.resize(other.pyrLevels.size());
-    other.lowPassFilter.copyTo(this->lowPassFilter);
-    other.highPassFilter.copyTo(this->highPassFilter);
-    for (int i = 0; i < this->numLevels; ++i) {
-        this->pyrLevels[i] = other.pyrLevels[i];
-    }
-}
-RieszPyramid& RieszPyramid::operator=(const RieszPyramid& other) {
-    if (this != &other) {
-        this->numLevels = other.numLevels;
-        this->pyrLevels.resize(other.pyrLevels.size());
-        other.lowPassFilter.copyTo(this->lowPassFilter);
-        other.highPassFilter.copyTo(this->highPassFilter);
-        for (int i = 0; i < this->numLevels; ++i) {
-            this->pyrLevels[i] = other.pyrLevels[i];
-        }
-    }
 
-    return *this;
-}
-
-void RieszPyramid::init(cv::Mat& frame, int levels) {
-    this->pyrLevels.resize(levels);
-    this->numLevels = levels;
-
+void RieszPyramid::init(const cv::Mat& frame, int levels) {
+    numLevels = levels;
+    pyrLevels.resize(levels);
     buildPyramid(frame);
-
-    // Zero-init the matrices buildPyramid does not touch.
-    for (int i = 0; i < this->numLevels; ++i) {
-        RieszPyramidLevel& rpl = pyrLevels[i];
-        const cv::Size size = rpl.itsLowpass.size();
-        cos(rpl.itsRiesz) = cv::Mat::zeros(size, CV_32FC1);
-        sin(rpl.itsRiesz) = cv::Mat::zeros(size, CV_32FC1);
-        cos(rpl.itsPhaseDiff) = cv::Mat::zeros(size, CV_32FC1);
-        sin(rpl.itsPhaseDiff) = cv::Mat::zeros(size, CV_32FC1);
-        cos(rpl.itsLowpassIIR) = cv::Mat::zeros(size, CV_32FC1);
-        sin(rpl.itsLowpassIIR) = cv::Mat::zeros(size, CV_32FC1);
-        cos(rpl.itsHighpassIIR) = cv::Mat::zeros(size, CV_32FC1);
-        sin(rpl.itsHighpassIIR) = cv::Mat::zeros(size, CV_32FC1);
-        rpl.itsAmplitude = cv::Mat::zeros(size, CV_32FC1);
-        rpl.itsAmplitudeBlurred = cv::Mat::zeros(size, CV_32FC1);
-    }
 }
 
 void RieszPyramid::buildPyramid(const cv::Mat& frame) {
-    const int max = this->numLevels - 1;
-
-    if (max == -1)
-        return;
-
+    if (numLevels < 1) return;
     cv::Mat octave = frame;
-
-    for (int i = 0; i < max; ++i) {
-        cv::Mat hp, lp;
-
-        // The highpass band undergoes the Riesz transform...
-        cv::filter2D(octave, hp, CV_32FC1, highPassFilter, cv::Point(-1, -1), 0,
-                     cv::BORDER_REFLECT_101);
-        pyrLevels[i].build(hp, i);
-
-        // ...while the lowpass band is passed on to the next level.
-        cv::filter2D(octave, lp, CV_32FC1, 2.0 * lowPassFilter, cv::Point(-1, -1), 0,
-                     cv::BORDER_REFLECT_101);
-        octave = subsample(lp);
+    for (int i = 0; i < numLevels - 1; ++i) {
+        pyrLevels[i].build(filterReflect(octave, highPassFilter));
+        octave = subsample(filterReflect(octave, 2.0 * lowPassFilter));
     }
-
-    pyrLevels[max].build(octave, max);
+    pyrLevels.back().build(octave);
 }
 
 void RieszPyramid::computePhaseDifferenceAndAmplitude(const RieszPyramid& prior) {
-    const RieszPyramid::size_type max = pyrLevels.size() - 1;
-
-    for (RieszPyramid::size_type i = 0; i < max; ++i) {
+    for (int i = 0; i < numLevels - 1; ++i)
         pyrLevels[i].computePhaseDifferenceAndAmplitude(prior.pyrLevels[i]);
-    }
 }
 
 void RieszPyramid::amplify(double alpha, double threshold) {
-    for (int i = this->numLevels - 2; i >= 0; i--) {
-        pyrLevels[i].amplify(alpha, threshold);
+    for (int i = 0; i < numLevels - 1; ++i) pyrLevels[i].amplify(alpha, threshold);
+}
+
+void RieszPyramid::copyPriorStateFrom(const RieszPyramid& src) {
+    const int n = std::min(numLevels, src.numLevels);
+    for (int i = 0; i < n; ++i) {
+        const RieszPyramidLevel& from = src.pyrLevels[i];
+        RieszPyramidLevel& to = pyrLevels[i];
+        from.itsLowpass.copyTo(to.itsLowpass);
+        real(from.itsRiesz).copyTo(real(to.itsRiesz));
+        imag(from.itsRiesz).copyTo(imag(to.itsRiesz));
     }
 }
 
-const cv::Mat RieszPyramid::subsample(cv::Mat& img) {
-    CV_Assert(img.depth() == CV_32FC1);
-    CV_Assert(img.channels() == 1);
-    CV_Assert(img.isContinuous());
-
-    int nRowsBig = img.rows;
-    int nColsBig = img.cols;
-
-    cv::Mat tmp =
-        cv::Mat::zeros(img.rows / 2 + (img.rows % 2), img.cols / 2 + (img.cols % 2), CV_32FC1);
-
-    float* p = img.ptr<float>(0);
-    float* tmp_p = tmp.ptr<float>(0);
-
-    for (int y = 0; y < nRowsBig; y += 2) {
-        for (int x = 0; x < nColsBig; x += 2) {
-            int subIdx = x / 2 + (y / 2) * tmp.cols;
-            int bigIdx = x + y * nColsBig;
-
-            tmp_p[subIdx] = p[bigIdx];
-        }
-    }
-
-    return tmp.clone();
-}
-
-const cv::Mat RieszPyramid::injectZerosEven(cv::Mat& img) {
-    CV_Assert(img.depth() == CV_32FC1);
-    CV_Assert(img.channels() == 1);
-    CV_Assert(img.isContinuous());
-
-    int nRows = img.rows;
-    int nCols = img.cols;
-
-    cv::Mat tmp = cv::Mat::zeros(nRows, nCols, CV_32FC1);
-
-    float* p = img.ptr<float>(0);
-    float* tmp_p = tmp.ptr<float>(0);
-
-    for (int y = 0; y < nRows; y += 2) {
-        for (int x = 0; x < nCols; x += 2) {
-
-            int idx = x + y * nCols;
-            tmp_p[idx] = p[idx];
-        }
-    }
-
-    return tmp.clone();
-}
-
-const cv::Mat RieszPyramid::collapsePyramid() {
-    const int count = pyrLevels.size() - 1;
-    cv::Mat result = pyrLevels[count].itsLowpass;
-
-    for (int i = count - 1; i >= 0; --i) {
+cv::Mat RieszPyramid::collapsePyramid() const {
+    cv::Mat result = pyrLevels.back().itsLowpass;
+    for (int i = numLevels - 2; i >= 0; --i) {
         const cv::Mat& octave = pyrLevels[i].itsLowpass;
-        cv::Mat lp, hp, up, up_zero;
-
-        // Upsample without interpolation (zeros in 3 of every 4 pixels), then lowpass with
-        // 2.0*lpFilter to make up for the energy lost during upsampling.
+        // The factor 2 makes up for the energy lost by zeroing 3 of every 4 pixels.
+        cv::Mat up;
         cv::resize(result, up, octave.size(), 0, 0, cv::INTER_NEAREST);
-        up_zero = injectZerosEven(up);
-        cv::filter2D(up_zero, lp, CV_32FC1, 2.0 * lowPassFilter, cv::Point(-1, -1), 0,
-                     cv::BORDER_REFLECT_101);
-
-        cv::filter2D(octave, hp, CV_32FC1, highPassFilter, cv::Point(-1, -1), 0,
-                     cv::BORDER_REFLECT_101);
-
-        result = lp + hp;
+        cv::Mat sum;
+        cv::add(filterReflect(injectZerosEven(up), 2.0 * lowPassFilter),
+                filterReflect(octave, highPassFilter), sum);
+        result = sum;
     }
     return result;
 }
 
-cv::Size RieszPyramid::getLvlSize(int lvl) { return this->pyrLevels[lvl].itsSize; }
-
-std::vector<std::pair<int, int>> RieszPyramid::getSizes() {
-    std::vector<std::pair<int, int>> result;
-
-    for (int lvl = 0; lvl < this->numLevels; ++lvl) {
-        cv::Size s = getLvlSize(lvl);
-        auto tmp = std::pair<int, int>(s.height, s.width);
-        result.push_back(tmp);
-    }
-
-    return result;
+std::vector<std::pair<int, int>> RieszPyramid::getSizes() const {
+    std::vector<std::pair<int, int>> sizes;
+    for (const RieszPyramidLevel& level : pyrLevels)
+        sizes.emplace_back(level.itsLowpass.rows, level.itsLowpass.cols);
+    return sizes;
 }
 
 } // namespace livim

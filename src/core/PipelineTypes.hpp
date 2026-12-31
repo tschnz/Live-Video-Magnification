@@ -5,9 +5,7 @@
 
 namespace livim {
 
-// Source -> processing handoff. Policy is chosen per source in PlaybackController::buildAndStart:
-// file = Block (lossless, required by the temporal algorithm), camera = Drop (oldest evicted).
-// Frames stay ordered either way -- we skip, never reorder.
+// Files use Block, because the temporal filters need every frame. Cameras use Drop.
 using FrameQueue = BoundedQueue<FrameRef>;
 
 } // namespace livim

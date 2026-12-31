@@ -1,18 +1,18 @@
 cmake_minimum_required(VERSION 3.25)
 
-# Must be set before project(); >= Qt's minimum (Qt 6.11 -> macOS 12).
+# Must be set before project(). Same value as in triplets/*-osx.cmake.
 if (NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS deployment version")
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "Minimum macOS deployment version")
 endif()
 
-project(LiViM VERSION 0.1.0 LANGUAGES CXX)
+project(LiViM VERSION 0.2.0 LANGUAGES CXX)
 
 if (APPLE)
-    enable_language(OBJCXX)   # camera backend is Objective-C++
+    enable_language(OBJCXX)
 endif()
 
 if (WIN32)
-    enable_language(RC)       # .exe icon resource
+    enable_language(RC)
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
@@ -20,6 +20,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc videoio)
+find_package(Dawn CONFIG REQUIRED)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets OpenGL OpenGLWidgets)
 if (UNIX AND NOT APPLE)
     find_package(Qt6 REQUIRED COMPONENTS WaylandClient)
@@ -27,7 +28,7 @@ endif()
 
 qt_standard_project_setup()
 
-# Strict warnings for our own code only; dependency headers arrive via -isystem.
+# For our own code only, dependency headers are included as system headers.
 add_library(livim_warnings INTERFACE)
 if (MSVC)
     target_compile_options(livim_warnings INTERFACE /W4 /permissive-)
@@ -39,8 +40,29 @@ if (LIVIM_WARNINGS_AS_ERRORS)
     target_compile_options(livim_warnings INTERFACE $<IF:$<BOOL:${MSVC}>,/WX,-Werror>)
 endif()
 
+set(LIVIM_WGSL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/processing/wgpu/shaders")
+file(GLOB LIVIM_WGSL_SOURCES CONFIGURE_DEPENDS "${LIVIM_WGSL_DIR}/*.wgsl")
+set(LIVIM_WGSL_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/wgsl_embedded.hpp")
+add_custom_command(OUTPUT "${LIVIM_WGSL_HEADER}"
+    COMMAND ${CMAKE_COMMAND} -DSHADER_DIR=${LIVIM_WGSL_DIR} -DOUTPUT=${LIVIM_WGSL_HEADER}
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedWgsl.cmake"
+    DEPENDS ${LIVIM_WGSL_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedWgsl.cmake"
+    COMMENT "Embedding WGSL shaders")
+add_custom_target(livim_wgsl_gen DEPENDS "${LIVIM_WGSL_HEADER}")
+
+add_custom_target(livim_build_info
+    COMMAND ${CMAKE_COMMAND} -DVERSION=${PROJECT_VERSION} -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+            -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/generated/build_info.hpp
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BuildInfo.cmake"
+    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated/build_info.hpp"
+    COMMENT "Reading the current commit")
+
 qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/app/main.cpp
+    src/app/Diagnostics.hpp
+    src/app/Diagnostics.cpp
+    src/app/HeadlessExport.hpp
+    src/app/HeadlessExport.cpp
     src/core/Clock.hpp
     src/core/Frame.hpp
     src/core/BoundedQueue.hpp
@@ -52,6 +74,10 @@ qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/core/FramePool.cpp
     src/core/Instrumentation.hpp
     src/core/Instrumentation.cpp
+    src/core/Log.hpp
+    src/core/GpuSupport.hpp
+    src/core/GpuSupport.cpp
+    src/core/Utf8Path.hpp
     src/core/IFrameSink.hpp
     src/core/IVideoRenderer.hpp
     src/source/ISource.hpp
@@ -62,6 +88,7 @@ qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/source/CameraSource.hpp
     src/source/CameraSource.cpp
     src/source/CameraEnumerator.hpp
+    src/source/CaptureInfo.hpp
     src/processing/IProcessor.hpp
     src/processing/PreprocessProcessor.hpp
     src/processing/PreprocessProcessor.cpp
@@ -70,6 +97,20 @@ qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/processing/MagnificationProcessor.hpp
     src/processing/MagnificationProcessor.cpp
     src/processing/MagnificationParamsUi.hpp
+    src/processing/ConfigArgs.hpp
+    src/processing/wgpu/WgpuMat.hpp
+    src/processing/wgpu/WgpuContext.hpp
+    src/processing/wgpu/WgpuContext.cpp
+    src/processing/wgpu/WgpuOps.hpp
+    src/processing/wgpu/WgpuOps.cpp
+    src/processing/wgpu/WgpuMagnifyCore.hpp
+    src/processing/wgpu/WgpuMagnifyCore.cpp
+    src/processing/wgpu/WgpuMagnificationProcessor.hpp
+    src/processing/wgpu/WgpuMagnificationProcessor.cpp
+    src/processing/wgpu/WgpuUploadStage.hpp
+    src/processing/wgpu/WgpuUploadStage.cpp
+    src/processing/wgpu/WgpuDownloadStage.hpp
+    src/processing/wgpu/WgpuDownloadStage.cpp
     src/processing/magnification/ComplexMat.hpp
     src/processing/magnification/MagnifyCore.hpp
     src/processing/magnification/SpatialFilter.hpp
@@ -133,33 +174,55 @@ qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/ui/MainWindow.cpp
 )
 
-target_include_directories(livim PRIVATE src)
+target_include_directories(livim PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
+add_dependencies(livim livim_wgsl_gen livim_build_info)
 
-# Camera backend: exactly one platform implementation.
 if (WIN32)
-    target_sources(livim PRIVATE src/source/CameraEnumerator_Windows.cpp
-                                 "${CMAKE_CURRENT_SOURCE_DIR}/packaging/assets/livim.rc")
+    set(LIVIM_CAMERA_SOURCE src/source/CameraEnumerator_Windows.cpp)
+    set(LIVIM_CAMERA_LIBS mf mfplat mfuuid ole32)
+    target_sources(livim PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/packaging/assets/livim.rc")
 elseif (APPLE)
-    target_sources(livim PRIVATE src/source/CameraEnumerator_macOS.mm)
+    set(LIVIM_CAMERA_SOURCE src/source/CameraEnumerator_macOS.mm)
+    set(LIVIM_CAMERA_LIBS "-framework AVFoundation" "-framework Foundation"
+                          "-framework CoreMedia"    "-framework CoreVideo")
 else ()
-    target_sources(livim PRIVATE src/source/CameraEnumerator_Linux.cpp)
+    set(LIVIM_CAMERA_SOURCE src/source/CameraEnumerator_Linux.cpp)
+    set(LIVIM_CAMERA_LIBS)
 endif ()
+target_sources(livim PRIVATE ${LIVIM_CAMERA_SOURCE})
 
 target_link_libraries(livim PRIVATE
     livim_warnings
     opencv_core opencv_imgproc opencv_videoio
+    dawn::webgpu_dawn
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets
+    ${LIVIM_CAMERA_LIBS}
 )
 
+# Dawn loads the D3D shader compilers at run time from its own directory. They are not imports, so neither
+# vcpkg nor GET_RUNTIME_DEPENDENCIES finds them. Without them there is no GPU engine.
 if (WIN32)
-    target_link_libraries(livim PRIVATE mf mfplat mfuuid ole32)   # Media Foundation + COM
-elseif (APPLE)
-    target_link_libraries(livim PRIVATE
-        "-framework AVFoundation" "-framework Foundation"
-        "-framework CoreMedia"    "-framework CoreVideo")
+    find_file(LIVIM_D3DCOMPILER_DLL d3dcompiler_47.dll
+        PATHS "$ENV{WindowsSdkVerBinPath}x64"
+              "$ENV{WindowsSdkDir}Redist/D3D/x64"
+              "$ENV{ProgramFiles\(x86\)}/Windows Kits/10/Redist/D3D/x64"
+        NO_DEFAULT_PATH)
+    set(LIVIM_DAWN_RUNTIME_DLLS
+        "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/dxcompiler.dll"
+        "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/dxil.dll")
+    if (LIVIM_D3DCOMPILER_DLL)
+        list(APPEND LIVIM_DAWN_RUNTIME_DLLS "${LIVIM_D3DCOMPILER_DLL}")
+    else()
+        message(WARNING "d3dcompiler_47.dll not found in the Windows SDK: the GPU engine will be unavailable.")
+    endif()
+    add_custom_target(livim_copy_dawn_dlls
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${LIVIM_DAWN_RUNTIME_DLLS} "${CMAKE_BINARY_DIR}/$<CONFIG>/"
+        COMMENT "Copying the D3D shader compilers next to the binaries")
+    add_dependencies(livim livim_copy_dawn_dlls)
 endif()
 
-# macOS bundle: Info.plist carries NSCameraUsageDescription (required for camera access).
+# Info.plist carries NSCameraUsageDescription, without which macOS denies camera access.
 if (APPLE)
     set(_livim_icns "${CMAKE_CURRENT_SOURCE_DIR}/packaging/assets/livim.icns")
     target_sources(livim PRIVATE "${_livim_icns}")
@@ -173,8 +236,7 @@ if (APPLE)
         MACOSX_BUNDLE_BUNDLE_VERSION      "${PROJECT_VERSION}")
 endif()
 
-# Copy the Qt platform plugins next to the binary so the app runs from the build tree (vcpkg does
-# not deploy Qt plugins). Packaging bundles the full runtime closure separately below.
+# vcpkg does not deploy Qt plugins, and the app needs them to run from the build tree.
 function(livim_deploy_qt_plugin plugin_target subdir)
     if (TARGET ${plugin_target})
         add_custom_command(TARGET livim POST_BUILD
@@ -207,11 +269,65 @@ elseif (UNIX)
     livim_deploy_qt_plugin(Qt6::QXdgDesktopPortalThemePlugin      platformthemes)
 endif()
 
-# --- Install & packaging (CPack) -----------------------------------------------------------------
+enable_testing()
+
+add_library(livim_testable STATIC
+    src/app/HeadlessExport.cpp
+    src/core/FramePool.cpp
+    src/core/GpuSupport.cpp
+    src/core/Instrumentation.cpp
+    src/export/BufferExportFrameSource.cpp
+    src/export/Exporter.cpp
+    src/export/FileExportFrameSource.cpp
+    src/export/RecordingBuffer.cpp
+    src/pipeline/PlaybackController.cpp
+    src/processing/ChainBuilder.cpp
+    src/processing/GrayscaleProcessor.cpp
+    src/processing/MagnificationProcessor.cpp
+    src/processing/PreprocessProcessor.cpp
+    src/processing/ProcessingChain.cpp
+    src/processing/magnification/RieszPyramid.cpp
+    src/processing/magnification/SpatialFilter.cpp
+    src/processing/magnification/TemporalFilter.cpp
+    src/processing/wgpu/WgpuContext.cpp
+    src/processing/wgpu/WgpuDownloadStage.cpp
+    src/processing/wgpu/WgpuMagnificationProcessor.cpp
+    src/processing/wgpu/WgpuMagnifyCore.cpp
+    src/processing/wgpu/WgpuOps.cpp
+    src/processing/wgpu/WgpuUploadStage.cpp
+    src/source/CameraSource.cpp
+    src/source/FileSource.cpp
+    src/source/SourceBase.cpp
+    ${LIVIM_CAMERA_SOURCE})
+target_include_directories(livim_testable
+    PUBLIC src
+    PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(livim_testable PUBLIC
+    livim_warnings opencv_core opencv_imgproc opencv_videoio dawn::webgpu_dawn
+    ${LIVIM_CAMERA_LIBS})
+add_dependencies(livim_testable livim_wgsl_gen)
+if (WIN32)
+    add_dependencies(livim_testable livim_copy_dawn_dlls)
+endif()
+
+foreach(_test
+        chain_boundaries complexmat core_primitives export_formats gpu_failure gpu_probe
+        magnification_equivalence magnification_gain magnification_params playback_controller
+        playback_lossless
+        spatial_filter status_health temporal_filter wgpu_ops)
+    add_executable(test_${_test} tests/test_${_test}.cpp)
+    target_link_libraries(test_${_test} PRIVATE livim_testable)
+    add_test(NAME ${_test} COMMAND test_${_test})
+endforeach()
+
+# Not a CTest, it measures throughput.
+add_executable(bench_magnification tests/bench_magnification.cpp)
+target_link_libraries(bench_magnification PRIVATE livim_testable)
+
 include(GNUInstallDirs)
 
-# Bake the final RPATH at build time so the install step performs no RPATH rewrite. Keeps the vcpkg
-# lib dir (build-tree runs) plus $ORIGIN/../lib (installed layout); Debug links vcpkg's debug libs.
+# Set the final RPATH at build time, so installing does not rewrite it. The vcpkg paths are for running
+# from the build tree.
 if (UNIX AND NOT APPLE)
     set_target_properties(livim PROPERTIES
         BUILD_WITH_INSTALL_RPATH TRUE
@@ -219,15 +335,14 @@ if (UNIX AND NOT APPLE)
 endif()
 
 if (WIN32)
-    install(TARGETS livim RUNTIME DESTINATION .)   # flat layout: exe + DLLs at the package root
+    install(TARGETS livim RUNTIME DESTINATION .)   # flat layout: exe and DLLs in one folder
 else()
     install(TARGETS livim
         BUNDLE  DESTINATION .
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
-# macOS (macdeployqt) and Linux (Qt deploy runtime) bundle the full runtime closure. Windows'
-# windeployqt is Qt-only and would miss the OpenCV/ffmpeg/vcpkg DLLs, so Windows deploys manually below.
+# windeployqt covers Qt only and would miss the OpenCV and FFmpeg DLLs, so Windows is handled below.
 if (NOT WIN32)
     qt_generate_deploy_app_script(
         TARGET livim
@@ -237,8 +352,7 @@ if (NOT WIN32)
     install(SCRIPT ${_livim_deploy_script})
 endif()
 
-# Qt's Linux deploy bundles only the default xcb plugin; inject the native-Wayland set + the portal
-# file-dialog theme, bundle their extra Qt libs, and rewrite RPATHs so the tree stays relocatable.
+# Qt deploys only the xcb plugin. Add Wayland and the portal file dialog with the libraries they need.
 if (UNIX AND NOT APPLE)
     find_program(PATCHELF_EXECUTABLE patchelf REQUIRED)
     set(_livim_qt_plugin_src "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/Qt6/plugins")
@@ -275,7 +389,7 @@ if (UNIX AND NOT APPLE)
         execute_process(COMMAND \"${PATCHELF_EXECUTABLE}\" --set-rpath \"\\\$ORIGIN/../lib\" \"\${_real}/bin/livim\")
     ")
 
-    # Desktop entry + icons live inside the /opt bundle; the maintainer scripts symlink them into /usr.
+    # The maintainer scripts link these from /opt into /usr.
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/packaging/assets/livim.desktop"
             DESTINATION share/applications)
     foreach(_sz 16 32 48 64 128 256 512)
@@ -284,8 +398,7 @@ if (UNIX AND NOT APPLE)
     endforeach()
 endif()
 
-# Windows manual deploy: resolve the exe's full DLL closure from the vcpkg bin dir and copy it next
-# to the exe, plus the platform plugin and an app-local MSVC runtime.
+# Copies every DLL the exe needs, the platform plugin and the MSVC runtime.
 if (WIN32)
     set(_livim_qt_plugin_src "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/Qt6/plugins")
     set(_livim_vcpkg_bin     "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin")
@@ -293,6 +406,7 @@ if (WIN32)
     include(InstallRequiredSystemLibraries)
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/qt.conf.win" "[Paths]\nPlugins = .\n")
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/qt.conf.win" DESTINATION . RENAME qt.conf)
+    install(FILES ${LIVIM_DAWN_RUNTIME_DLLS} DESTINATION .)
     install(CODE "
         if(POLICY CMP0207)
             cmake_policy(SET CMP0207 NEW)
@@ -330,7 +444,7 @@ if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
     set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
 endif()
 
-# Uniform artifact naming on every OS/format: <Name>-<Version>-<OS>-<Arch>.<ext>
+# <Name>-<Version>-<OS>-<Arch>.<ext>
 if (WIN32)
     set(LIVIM_OS "Windows")
 elseif (APPLE)
@@ -358,21 +472,20 @@ if (WIN32)
 elseif (APPLE)
     set(CPACK_GENERATOR "DragNDrop")
 else()
-    # Self-contained under /opt: the bundled Qt/OpenCV/ffmpeg must not shadow system libraries.
-    set(CPACK_GENERATOR "DEB;RPM")
+    # Under /opt, so the bundled libraries don't shadow those of the system.
+    set(CPACK_GENERATOR "TGZ;DEB;RPM")
     set(CPACK_PACKAGING_INSTALL_PREFIX "/opt/${CPACK_PACKAGE_NAME}")
     set(CPACK_DEBIAN_PACKAGE_MAINTAINER "tschnz <tschnz@users.noreply.github.com>")
     set(CPACK_DEBIAN_PACKAGE_SECTION "video")
     set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
     set(CPACK_DEBIAN_FILE_NAME "${CPACK_PACKAGE_FILE_NAME}.deb")
-    # The RPM is self-contained; it must not advertise or require distro-specific dependencies.
+    # Everything is bundled, so no dependencies are declared.
     set(CPACK_RPM_PACKAGE_LICENSE     "AGPL-3.0-or-later")
     set(CPACK_RPM_PACKAGE_GROUP       "Applications/Multimedia")
     set(CPACK_RPM_PACKAGE_AUTOREQPROV OFF)
     set(CPACK_RPM_FILE_NAME           "${CPACK_PACKAGE_FILE_NAME}.rpm")
 
-    # Maintainer scripts symlink the /opt bundle into /usr (menu entry, PATH) and remove the links
-    # on uninstall. dpkg requires the exec bit on its control scripts.
+    # They link the /opt bundle into /usr. dpkg requires the exec bit.
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/deb/postinst.in" "${CMAKE_CURRENT_BINARY_DIR}/linux/postinst"   @ONLY)
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/deb/postrm.in"   "${CMAKE_CURRENT_BINARY_DIR}/linux/postrm"     @ONLY)
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/rpm/post.in"     "${CMAKE_CURRENT_BINARY_DIR}/linux/rpm-post"   @ONLY)

@@ -10,27 +10,25 @@
 
 namespace livim {
 
-// Hardcoded instead of std::hardware_destructive_interference_size, whose value GCC warns is
-// ABI-unstable (-Winterference-size); 64 is correct for mainstream x86-64/arm64.
+// GCC warns that std::hardware_destructive_interference_size is ABI-unstable.
 inline constexpr std::size_t kCacheLine = 64;
 
-// Pipeline health, polled by the GUI on a timer.
 struct StatsSnapshot {
     std::uint64_t captured = 0;
-    std::uint64_t processed = 0;       // processed == captured  =>  zero pipeline drops
+    std::uint64_t processed = 0;       // equals captured when nothing was dropped
     std::uint64_t displayed = 0;
-    std::uint64_t displaySkipped = 0;  // cosmetic: processed frames overwritten before display
-    std::uint64_t sourceDrops = 0;     // must stay 0 on the lossless path
-    std::uint64_t procErrors = 0;      // frames a processing stage threw on (degraded, not crashed)
+    std::uint64_t displaySkipped = 0;  // processed frames overwritten before display
+    std::uint64_t sourceDrops = 0;     // must stay 0 for files
+    std::uint64_t procErrors = 0;      // frames on which a processing stage threw
     std::uint64_t readErrors = 0;
     std::size_t   queueDepth = 0;
-    double        fps = 0.0;           // processed frames/sec since the previous snapshot
+    double        fps = 0.0;
     double        latencyMeanMs = 0.0; // capture -> processed
     double        latencyP95Ms = 0.0;
-    double        dropFraction = 0.0;  // EMA of dropped/(dropped+processed)
+    double        dropFraction = 0.0;  // moving average of dropped / (dropped + processed)
 };
 
-// Counters are cache-line padded to avoid false sharing between the threads that bump them.
+// Counters are padded to avoid false sharing between the threads that write them.
 class Instrumentation {
 public:
     void onCaptured() { captured_.fetch_add(1, std::memory_order_relaxed); }
@@ -45,7 +43,8 @@ public:
     void onSourceReadError() { readErrors_.fetch_add(1, std::memory_order_relaxed); }
 
     void recordLatency(double ms);
-    StatsSnapshot snapshot(); // also computes fps over the interval since the last call
+    // Also computes the rates since the last call. They read 0 while not running and start afresh after.
+    StatsSnapshot snapshot(bool running = true);
     void reset();
 
 private:
@@ -59,7 +58,7 @@ private:
     alignas(kCacheLine) std::atomic<std::size_t> queueDepth_{0};
 
     static constexpr int kBuckets = 64;
-    static constexpr double kBucketMs = 5.0; // covers 0..320 ms; last bucket is a catch-all
+    static constexpr double kBucketMs = 5.0; // covers 0..320 ms, the last bucket takes the rest
 
     std::mutex histMu_;
     std::array<std::uint64_t, kBuckets> hist_{};
@@ -70,7 +69,7 @@ private:
     std::uint64_t lastProcessed_ = 0;
     bool haveLastSnapshot_ = false;
 
-    // EMA state below is touched only on the GUI thread, inside snapshot().
+    // GUI thread only, inside snapshot().
     static constexpr double kFpsEmaAlpha = 0.3;
     double fpsEma_ = 0.0;
     bool haveFpsEma_ = false;

@@ -41,7 +41,7 @@ void CameraSelectDialog::refresh() {
 
     if (devices_.empty()) {
         auto* item = new QListWidgetItem("No cameras found");
-        item->setFlags(Qt::NoItemFlags); // non-selectable placeholder
+        item->setFlags(Qt::NoItemFlags);
         list_->addItem(item);
     } else {
         list_->setCurrentRow(0);
@@ -57,8 +57,7 @@ void CameraSelectDialog::updateOkEnabled() {
 void CameraSelectDialog::accept() {
     const int row = list_->currentRow();
     if (row < 0 || row >= static_cast<int>(devices_.size())) return;
-    selectedIndex_ = devices_[row].index;
-    selectedName_ = QString::fromStdString(devices_[row].name);
+    selected_ = devices_[row];
     QDialog::accept();
 }
 

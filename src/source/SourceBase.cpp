@@ -2,11 +2,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <exception>
 #include <thread>
 #include <utility>
 
 #include "core/FramePool.hpp"
 #include "core/IFrameSink.hpp"
+#include "core/Instrumentation.hpp"
+#include "core/Log.hpp"
 
 namespace livim {
 
@@ -18,8 +21,11 @@ SourceBase::~SourceBase() { stop(); }
 void SourceBase::start() {
     if (thread_.joinable()) return;
     thread_ = std::thread([this] {
-        run();
-        // Distinguish a natural end (EOF) from an external stop().
+        try {
+            run();
+        } catch (const std::exception& e) {
+            LIVIM_LOG_ERROR("the source stopped: " << e.what());
+        }
         finished_.store(!stop_.load(std::memory_order_acquire), std::memory_order_release);
     });
 }
@@ -38,6 +44,7 @@ void SourceBase::play() {
     {
         std::lock_guard<std::mutex> lg(pauseMu_);
         paused_.store(false, std::memory_order_release);
+        refreshRequested_ = false;
     }
     pauseCv_.notify_all();
 }
@@ -47,16 +54,42 @@ void SourceBase::pause() {
     paused_.store(true, std::memory_order_release);
 }
 
+void SourceBase::refresh() {
+    {
+        std::lock_guard<std::mutex> lg(pauseMu_);
+        if (!paused_.load(std::memory_order_acquire)) return;
+        refreshRequested_ = true;
+    }
+    pauseCv_.notify_all();
+}
+
 Clock::duration SourceBase::waitWhilePaused(const std::function<bool()>& extraWake) {
     std::unique_lock<std::mutex> lk(pauseMu_);
-    auto wake = [&] {
+    auto resumed = [&] {
         return !paused_.load(std::memory_order_acquire) || stop_.load(std::memory_order_acquire) ||
                (extraWake && extraWake());
     };
-    if (wake()) return Clock::duration::zero();
+    if (resumed()) return Clock::duration::zero();
     const Timestamp start = now();
-    pauseCv_.wait(lk, wake);
+    while (!resumed()) {
+        pauseCv_.wait(lk, [&] { return refreshRequested_ || resumed(); });
+        if (std::exchange(refreshRequested_, false) && !resumed()) {
+            lk.unlock();
+            emitLastFrameAgain();
+            lk.lock();
+        }
+    }
     return now() - start;
+}
+
+void SourceBase::emitLastFrameAgain() {
+    if (!lastFrame_) return;
+    auto again = std::make_shared<Frame>(*lastFrame_);
+    again->cpu = lastFrame_->cpu.clone(); // the pool reuses the original's buffer
+    again->seq = seq_++;
+    again->captureTs = now();
+    if (instr_) instr_->onCaptured();
+    (void)emit(std::move(again));
 }
 
 void SourceBase::wakePauseWaiters() {
@@ -91,11 +124,10 @@ void SourceBase::paceFrame() {
     }
     nextDeadline_ += interval;
     if (t >= nextDeadline_) {
-        nextDeadline_ = now(); // behind: drop the deficit, resume cadence from now (never sprint)
+        nextDeadline_ = now(); // too late: continue from now without catching up
         return;
     }
-    // Sleep in slices: sleep_until is not interruptible, so cap each slice so a concurrent stop()
-    // is observed within ~20 ms.
+    // sleep_until cannot be interrupted, so sleep in slices to notice stop() within 20 ms.
     while (!stopRequested()) {
         const Timestamp n = now();
         if (n >= nextDeadline_) break;
@@ -108,8 +140,21 @@ MutableFrameRef SourceBase::acquireFrame() {
     return pool_->acquire();
 }
 
+void SourceBase::stampFrame(Frame& f) {
+    const int channels = f.cpu.channels();
+    f.seq = seq_++;
+    f.segment = segment_;
+    f.captureTs = now();
+    f.width = f.cpu.cols;
+    f.height = f.cpu.rows;
+    f.format = (channels == 1) ? PixelFormat::Gray8 : PixelFormat::BGR8;
+    f.space = MemSpace::Cpu;
+    setNativeChannels(channels);
+}
+
 bool SourceBase::emit(FrameRef f) {
     if (stopRequested()) return false;
+    lastFrame_ = f;
     return out_->push(std::move(f));
 }
 

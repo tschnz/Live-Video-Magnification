@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QEvent>
 #include <QFileDialog>
 #include <QFont>
@@ -15,6 +16,8 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMessageBox>
+#include <QMetaObject>
+#include <QPointer>
 #include <QPushButton>
 #include <QSizePolicy>
 #include <QSplitter>
@@ -22,9 +25,12 @@
 #include <QString>
 #include <QTimer>
 #include <QToolBar>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include "app/Diagnostics.hpp"
+#include "core/GpuSupport.hpp"
 #include "export/BufferExportFrameSource.hpp"
 #include "export/FileExportFrameSource.hpp"
 #include "export/RecordingBuffer.hpp"
@@ -46,9 +52,19 @@
 
 namespace livim {
 namespace {
-// Cap the in-RAM camera capture so a long recording can't OOM-kill the process. When hit,
-// recording auto-stops cleanly and the frames captured so far are still exported.
+// Recordings are kept in RAM.
 constexpr std::size_t kRecordingCapBytes = 8ULL * 1024 * 1024 * 1024;
+
+constexpr int kStatsPerLogLine = 40; // one line every 10 s
+
+void showFailure(QWidget* parent, const QString& title, const QString& text) {
+    QMessageBox box(QMessageBox::Warning, title, text, QMessageBox::Ok, parent);
+    QPushButton* openLogs = nullptr;
+    if (!logFilePath().isEmpty()) openLogs = box.addButton("Open log folder", QMessageBox::ActionRole);
+    box.exec();
+    if (openLogs && box.clickedButton() == openLogs)
+        QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(logFilePath()).path()));
+}
 } // namespace
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
@@ -69,7 +85,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     openFileBtn_ = new QPushButton("Open File", tb);
     openCamBtn_ = new QPushButton("Open Camera", tb);
     exportButton_ = new QPushButton("Export…", tb);
-    exportButton_->setEnabled(false); // until a source is open
+    exportButton_->setEnabled(false);
     exportButton_->setProperty("accent", true);
     exportButton_->setToolTip("Render the magnified video to a file with the chosen settings.");
 
@@ -85,7 +101,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     auto* viewModeCombo = new QComboBox(tb);
     viewModeCombo->setFont(toolbarCapFont);
-    // Item order must match DisplayWidget::ViewMode; the index is cast to it directly.
+    // Must match DisplayWidget::ViewMode.
     viewModeCombo->addItem("Processed");
     viewModeCombo->addItem("Original");
     viewModeCombo->addItem("Side-by-Side");
@@ -102,14 +118,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     fullscreenBtn_ = new QPushButton("Fullscreen", tb);
     fullscreenBtn_->setToolTip("Show the video fullscreen. Press Esc or F11 to exit.");
 
-    // Glyph and tooltip are set in refreshToolbarIcons() so they track the active scheme.
     themeToggleBtn_ = new QPushButton(tb);
 
     for (QPushButton* b :
          {openFileBtn_, openCamBtn_, exportButton_, inspectorToggleBtn_, fullscreenBtn_, themeToggleBtn_})
         b->setIconSize(QSize(16, 16));
 
-    // Grow the combo to the buttons' natural height (shrinking a button clips its descenders).
+    // Shrinking the buttons instead would clip their text.
     viewModeCombo->setFixedHeight(openFileBtn_->sizeHint().height());
 
     loopControls_ = new QWidget(central);
@@ -120,7 +135,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     loopSwitch_->setToolTip("Loop playback");
     loopLayout->addWidget(new QLabel("Loop", loopControls_));
     loopLayout->addWidget(loopSwitch_);
-    loopControls_->setVisible(false); // shown only while a file is open
+    loopControls_->setVisible(false);
 
     tb->addWidget(openFileBtn_);
     tb->addWidget(openCamBtn_);
@@ -137,8 +152,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     display_ = new DisplayWidget(central);
     display_->setMinimumSize(640, 360);
-    // The video owns keyboard focus: in fullscreen it is the visible widget that key events
-    // (Esc / F11) bubble up from to MainWindow::keyPressEvent.
+    // Esc and F11 bubble up from here to keyPressEvent(). In fullscreen this is the visible widget.
     display_->setFocusPolicy(Qt::StrongFocus);
 
     processingPanel_ = new ProcessingPanel(central);
@@ -147,17 +161,17 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     cameraControls_ = new CameraControlsView(central);
 
     controlsStack_ = new QStackedWidget(central);
-    controlsStack_->addWidget(new QWidget(central)); // index 0: blank (nothing open yet)
+    controlsStack_->addWidget(new QWidget(central)); // empty until a source is open
     controlsStack_->addWidget(fileControls_);
     controlsStack_->addWidget(cameraControls_);
     controlsStack_->setCurrentIndex(0);
-    // Fixed width = the widest page, so Play/Pause keeps its position whichever view is shown.
+    // Keeps Play/Pause in place whichever page is shown.
     controlsStack_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
 
     timeline_ = new TimelineView(central);
     timeline_->setVisible(false);
 
-    // Stretchable container keeps the controls left-anchored when there is no timeline (camera).
+    // Keeps the controls on the left when a camera hides the timeline.
     auto* timelineContainer = new QWidget(central);
     auto* timelineContainerLayout = new QHBoxLayout(timelineContainer);
     timelineContainerLayout->setContentsMargins(0, 0, 0, 0);
@@ -199,7 +213,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(viewModeCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
         const auto mode = static_cast<DisplayWidget::ViewMode>(index);
         display_->setViewMode(mode);
-        // "Original" shows only the untouched frame, so skip the (heavy) magnification.
         controller_.setMagnificationActive(mode != DisplayWidget::ViewMode::Original);
     });
     connect(fullscreenBtn_, &QPushButton::clicked, this, [this] { setFullscreen(!isFullScreen()); });
@@ -208,7 +221,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(themeToggleBtn_, &QPushButton::clicked, this, [] {
         const auto next = theme::appliedScheme() == ColorScheme::Dark ? ColorScheme::Light
                                                                       : ColorScheme::Dark;
-        // Re-applies palette + QSS; the PaletteChange runs changeEvent() -> refreshToolbarIcons().
+        // The icons follow through changeEvent().
         theme::overrideScheme(*static_cast<QApplication*>(QApplication::instance()), next);
     });
 
@@ -216,7 +229,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     connect(statusStrip_, &StatusStrip::playbackFpsChanged, this, [this](double v) {
         controller_.setPlaybackFps(v);
-        timeline_->setFps(v); // the timeline shows wall-clock time at the playback rate
+        timeline_->setFps(v);
     });
 
     connect(loopSwitch_, &ToggleSwitch::toggled, this, [this](bool on) { controller_.setLoop(on); });
@@ -227,6 +240,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         connect(v, &SourceControlsView::stopRequested, this, &MainWindow::onStop);
     }
 
+    connect(processingPanel_, &ProcessingPanel::pipelineModeChanged, this,
+            [this](PipelineMode mode) { controller_.setPipelineMode(mode); });
     connect(processingPanel_, &ProcessingPanel::grayscaleToggled, this,
             [this](bool on) { controller_.setGrayscale(on); });
     connect(processingPanel_, &ProcessingPanel::magnificationChanged, this,
@@ -234,15 +249,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     connect(processingPanel_, &ProcessingPanel::downscaleChanged, this,
             [this](int divisor) { controller_.setDownscale(divisor); });
-    connect(processingPanel_, &ProcessingPanel::roiSelectModeChanged, this,
-            [this](bool selecting) { display_->setRoiDrawingEnabled(selecting); });
+    connect(processingPanel_, &ProcessingPanel::roiToolChanged, this, [this](RoiMode tool) {
+        display_->setRoiDrawingEnabled(tool != RoiMode::None);
+        if (tool != RoiMode::None) controller_.setRoiMode(tool);
+    });
     connect(processingPanel_, &ProcessingPanel::roiResetRequested, this, [this] { resetRoi(); });
 
-    // ROI selection is sticky: it stays armed until Reset ROI, and each drawn rect is composed
-    // onto the active ROI by setRoi().
+    // The tool stays armed, so the user can zoom into a crop or redraw the region.
     connect(display_, &DisplayWidget::roiSelected, this,
             [this](float x, float y, float w, float h) {
-                controller_.setRoi(x, y, w, h);
+                controller_.setRoi(processingPanel_->roiTool(), x, y, w, h);
                 processingPanel_->setRoiActive(true);
             });
 
@@ -251,16 +267,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(timeline_, &TimelineView::inOutChanged, this,
             [this](std::int64_t in, std::int64_t out) { controller_.setInOut(in, out); });
 
-    // A scrub freezes playback while the handle is held; resume on release if it was playing.
     connect(timeline_, &TimelineView::scrubStarted, this, [this] {
         scrubActive_ = true;
-        scrubResume_ = controller_.isPlaying(); // capture intent before pausing
+        scrubResume_ = controller_.isPlaying(); // before pausing
         controller_.pause();
         updatePlayPauseButton();
     });
     connect(timeline_, &TimelineView::scrubFinished, this, [this] {
         scrubActive_ = false;
-        if (scrubResume_) controller_.play();
+        if (scrubResume_) play();
         scrubResume_ = false;
         updatePlayPauseButton();
     });
@@ -270,7 +285,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(statsTimer_, &QTimer::timeout, this, &MainWindow::refreshStats);
     statsTimer_->start();
 
-    // Faster dedicated tick keeps the playhead smooth; the handle only auto-follows while playing.
     timelineTimer_ = new QTimer(this);
     timelineTimer_->setInterval(60);
     connect(timelineTimer_, &QTimer::timeout, this, [this] {
@@ -283,7 +297,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     });
     timelineTimer_->start();
 
-    // Started only while an export/record flow is active.
     exportTimer_ = new QTimer(this);
     exportTimer_->setInterval(100);
     connect(exportTimer_, &QTimer::timeout, this, &MainWindow::pollExport);
@@ -298,30 +311,65 @@ void MainWindow::showControls(SourceControlsView* view) {
     if (timeline_->isVisible()) {
         timeline_->setFps(controller_.playbackFps());
         timeline_->setFrameCount(controller_.frameCount());
-        timeline_->setInOut(0, -1); // whole clip by default
+        timeline_->setInOut(0, -1); // the whole clip
         timeline_->setPlayheadFrame(controller_.currentFrame());
     }
     loopControls_->setVisible(isFile);
     if (isFile) syncFpsControls();
 
-    // Channel count is fixed for a source's lifetime, so decide Grayscale availability once here.
     processingPanel_->setGrayscaleAvailable(controller_.sourceChannels() != 1);
 
-    // Seeding Capture FPS also caps the Hz cutoffs at Nyquist and publishes the framerate.
+    // Also limits the frequencies to Nyquist.
     processingPanel_->setCaptureFps(controller_.reportedFps());
     processingPanel_->setMaxLevels(controller_.maxPyramidLevels());
 
     updatePlayPauseButton();
 }
 
+void MainWindow::closeSourceUi() {
+    sourceOpen_ = false;
+    display_->setNoSourceHintVisible(true);
+    currentFilePath_.clear();
+    activeControls_ = nullptr;
+    controlsStack_->setCurrentIndex(0);
+    timeline_->setVisible(false);
+    loopControls_->setVisible(false);
+    exportButton_->setEnabled(false);
+    resetRoi();
+}
+
+void MainWindow::play() {
+    QString notice;
+    if (!controller_.play())
+        notice = sourceKind_ == SourceKind::Camera
+                     ? QStringLiteral("Camera not found. Reconnect it and press Play.")
+                     : QStringLiteral("File not found. Open it again.");
+    statusStrip_->setNotice(notice);
+    cameraLostShown_ = false;
+    updatePlayPauseButton();
+}
+
+void MainWindow::checkDevices() {
+    if (controller_.pipelineMode() == PipelineMode::Gpu) {
+        if (const char* why = gpuUnavailableReason()) {
+            controller_.setPipelineMode(PipelineMode::Cpu);
+            processingPanel_->setGpuUnavailable(why);
+            statusStrip_->setNotice("The GPU stopped working. Running on the CPU.");
+        }
+    }
+    const bool lost = controller_.cameraLost();
+    if (lost != cameraLostShown_)
+        statusStrip_->setNotice(lost ? "The camera stopped sending frames. Press Play to reconnect."
+                                     : QString());
+    cameraLostShown_ = lost;
+}
+
 void MainWindow::syncFpsControls() {
-    // setPlaybackFps blocks the input's signal so this seeding doesn't echo back into the setter.
     const double reported = controller_.reportedFps();
     if (reported > 0.0) {
         statusStrip_->setPlaybackFps(reported);
     } else {
-        // No usable reported rate (e.g. a clip muxed as 0 fps). setPlaybackFps only updates the
-        // widget, so drive the pipeline and timeline explicitly.
+        // statusStrip_->setPlaybackFps() emits nothing, so pass the value on explicitly.
         constexpr double kDefaultPlaybackFps = 30.0;
         statusStrip_->setPlaybackFps(kDefaultPlaybackFps);
         controller_.setPlaybackFps(kDefaultPlaybackFps);
@@ -329,9 +377,22 @@ void MainWindow::syncFpsControls() {
     }
 }
 
+void MainWindow::showDemoFileChrome() {
+    controlsStack_->setCurrentWidget(fileControls_);
+    timeline_->setVisible(true);
+    timeline_->setFps(30.0);
+    timeline_->setFrameCount(300);
+    timeline_->setInOut(0, -1);
+    timeline_->setPlayheadFrame(90);
+    loopControls_->setVisible(true);
+    statusStrip_->setPlaybackFps(30.0);
+    StatsSnapshot demo;
+    demo.fps = 30.0;
+    statusStrip_->setStats(demo, 30.0, true, false, QString());
+}
+
 void MainWindow::closeEvent(QCloseEvent* event) {
-    // Closing mid-export would tear down the controller + exporter while the export worker thread
-    // is still running -- a teardown-ordering hazard. Make the user finish or abort first.
+    // The export thread still uses the controller.
     if (exportActive_) {
         QMessageBox::information(this, "Export in progress",
                                  "Please finish or abort the export before closing the window.");
@@ -341,11 +402,10 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     QMainWindow::closeEvent(event);
 }
 
-// Only REQUESTS a window-state change; the chrome is reconciled in changeEvent once the window
-// manager actually grants it (a Wayland fullscreen request can be refused).
+// Only a request, which Wayland can refuse. changeEvent() updates the UI once it is granted.
 void MainWindow::setFullscreen(bool on) {
     if (on) {
-        if (exportActive_) return; // an export owns the UI lock
+        if (exportActive_) return;
         if (isFullScreen()) return;
         wasMaximized_ = isMaximized();
         showFullScreen();
@@ -357,56 +417,50 @@ void MainWindow::setFullscreen(bool on) {
 }
 
 void MainWindow::applyFullscreenUi(bool on) {
-    if (fullscreen_ == on) return; // a WindowStateChange can fire more than once per toggle
+    if (fullscreen_ == on) return; // WindowStateChange can fire more than once
     fullscreen_ = on;
 
     if (on) {
-        // Disarm ROI drawing, since the panel hosting the toggle is about to be hidden; the active
-        // ROI region stays. setRoiSelecting is signal-blocked, hence the explicit display call.
-        processingPanel_->setRoiSelecting(false);
+        // The panel with the ROI buttons is about to be hidden. clearRoiTool() emits nothing.
+        processingPanel_->clearRoiTool();
         display_->setRoiDrawingEnabled(false);
-        display_->setFocus(); // key target for Esc / F11 once the chrome is hidden
+        display_->setFocus(); // receives Esc and F11
     }
 
-    // Keep the transport for a file so it stays scrubbable; hide everything else. Re-showing a
-    // container never force-shows an explicitly-hidden child, so the camera-vs-file state
-    // showControls() set on timeline_/loopControls_ survives untouched.
+    // A file stays scrubbable in fullscreen. Children hidden by showControls() stay hidden.
     const bool keepTransport = sourceOpen_ && sourceKind_ == SourceKind::File;
     topBar_->setVisible(!on);
-    processingPanel_->setVisible(!on);
+    processingPanel_->setVisible(!on && inspectorToggleBtn_->isChecked());
     statusStrip_->setVisible(!on);
     transportBar_->setVisible(!on || keepTransport);
 }
 
 void MainWindow::changeEvent(QEvent* event) {
     QMainWindow::changeEvent(event);
-    // The window manager is authoritative for the actual fullscreen state; reconcile the chrome to
-    // whatever state was really granted.
     if (event->type() == QEvent::WindowStateChange) applyFullscreenUi(isFullScreen());
-    // The toolbar icons are palette-tinted pixmaps, so a live light/dark switch must repaint them.
+    // The icons are tinted pixmaps.
     if (event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange)
         refreshToolbarIcons();
 }
 
 void MainWindow::refreshToolbarIcons() {
-    if (!themeToggleBtn_) return; // a PaletteChange can arrive before the toolbar is fully built
+    if (!themeToggleBtn_) return; // a PaletteChange can arrive before the toolbar exists
     const QColor txt = palette().color(QPalette::ButtonText);
-    const QColor ink = palette().color(QPalette::HighlightedText); // ink on the accent Export button
+    const QColor ink = palette().color(QPalette::HighlightedText);
     openFileBtn_->setIcon(icons::openFile(txt, 16));
     openCamBtn_->setIcon(icons::camera(txt, 16));
     inspectorToggleBtn_->setIcon(icons::sliders(txt, 16));
     fullscreenBtn_->setIcon(icons::fullscreen(txt, 16));
     exportButton_->setIcon(icons::exportArrow(ink, 16));
 
-    // The appearance toggle shows the scheme it switches TO.
+    // Shows the scheme it switches to.
     const bool dark = theme::appliedScheme() == ColorScheme::Dark;
     themeToggleBtn_->setIcon(dark ? icons::sun(txt, 16) : icons::moon(txt, 16));
     themeToggleBtn_->setToolTip(dark ? "Switch to light appearance" : "Switch to dark appearance");
 }
 
 void MainWindow::keyPressEvent(QKeyEvent* event) {
-    // Handled here (not an always-on QShortcut) so Escape only acts while fullscreen and otherwise
-    // propagates normally to dialogs / spin boxes / combos.
+    // A QShortcut would take Esc away from dialogs and spin boxes.
     if (!exportActive_) {
         if (event->key() == Qt::Key_F11) {
             setFullscreen(!isFullScreen());
@@ -423,7 +477,7 @@ void MainWindow::keyPressEvent(QKeyEvent* event) {
 void MainWindow::resetRoi() {
     controller_.clearRoi();
     processingPanel_->setRoiActive(false);
-    processingPanel_->setRoiSelecting(false);
+    processingPanel_->clearRoiTool();
     display_->setRoiDrawingEnabled(false);
 }
 
@@ -435,44 +489,65 @@ void MainWindow::onOpenFile() {
     if (path.isEmpty()) return;
 
     if (!controller_.openFile(path.toStdString())) {
-        QMessageBox::warning(this, "Open failed",
-                             "Could not open the video file. Is the codec supported by ffmpeg?");
+        showFailure(this, "Open failed",
+                    QString("Could not decode \"%1\". Convert it to H.264 and try again.")
+                        .arg(QFileInfo(path).fileName()));
         return;
     }
     currentFilePath_ = path;
     sourceKind_ = SourceKind::File;
     sourceOpen_ = true;
-    resetRoi(); // a new source has a new frame geometry
+    display_->setNoSourceHintVisible(false);
+    resetRoi(); // the new source has another geometry
     exportButton_->setEnabled(true);
-    controller_.play();
+    play();
     showControls(fileControls_);
 }
 
 void MainWindow::onOpenCamera() {
     if (exportActive_) return;
+    openCamBtn_->setEnabled(false); // until the user has answered the permission prompt
+    requestCameraAccess([window = QPointer<MainWindow>(this)](bool granted) {
+        if (!window) return;
+        // Queued, because a dialog opened inside a main queue block would hold up that queue on macOS.
+        QMetaObject::invokeMethod(window, [window, granted] {
+            window->openCamBtn_->setEnabled(true);
+            if (granted) {
+                window->selectCamera();
+                return;
+            }
+            QMessageBox::warning(window, "Camera access denied",
+                                 "Allow LiViM under System Settings > Privacy & Security > Camera.");
+        }, Qt::QueuedConnection);
+    });
+}
+
+void MainWindow::selectCamera() {
+    // The user may have started something else while the permission prompt was open.
+    if (exportActive_ || QApplication::activeModalWidget()) return;
     CameraSelectDialog dlg(this);
     if (dlg.exec() != QDialog::Accepted) return;
 
-    const int index = dlg.selectedDeviceIndex();
-    if (index < 0) return;
-
-    if (!controller_.openCamera(index)) {
-        QMessageBox::warning(this, "Open failed",
-                             QString("Could not open camera \"%1\".").arg(dlg.selectedDeviceName()));
+    const CameraDevice& camera = dlg.selectedDevice();
+    if (!controller_.openCamera(camera)) {
+        showFailure(this, "Open failed",
+                    QString("Could not open camera \"%1\".").arg(QString::fromStdString(camera.name)));
+        if (!controller_.hasSource()) closeSourceUi();
         return;
     }
     currentFilePath_.clear();
     sourceKind_ = SourceKind::Camera;
     sourceOpen_ = true;
-    resetRoi(); // a new source has a new frame geometry
+    display_->setNoSourceHintVisible(false);
+    resetRoi(); // the new source has another geometry
     exportButton_->setEnabled(true);
-    controller_.play();
+    play();
     showControls(cameraControls_);
 }
 
 void MainWindow::onPlayPause() {
     if (controller_.isPlaying()) controller_.pause();
-    else controller_.play();
+    else play();
     updatePlayPauseButton();
 }
 
@@ -484,20 +559,30 @@ void MainWindow::onStop() {
 
 void MainWindow::updatePlayPauseButton() {
     if (!activeControls_) return;
-    // While scrubbing, show the state we'll resume to so the button doesn't flicker mid-drag.
+    // Shows the state after the scrub, so the button does not flicker.
     activeControls_->setPlaying(scrubActive_ ? scrubResume_ : controller_.isPlaying());
 }
 
 void MainWindow::refreshStats() {
     const StatsSnapshot s = controller_.stats();
-    // For a file the strip compares the achieved rate against this target; a camera ignores it and
-    // colours FPS by dropped-frame share.
     const double targetFps = controller_.playbackFps();
+    const bool gpuWouldHelp =
+        controller_.pipelineMode() == PipelineMode::Cpu && !gpuUnavailableReason();
+    const QString advice =
+        gpuWouldHelp ? QStringLiteral("Falling behind: switch the engine to GPU or shrink the ROI")
+                     : QStringLiteral("Falling behind: shrink the ROI or lower the resolution");
     const bool cameraSource = sourceKind_ == SourceKind::Camera;
-    statusStrip_->setStats(s, targetFps, sourceOpen_, cameraSource);
+    statusStrip_->setStats(s, targetFps, sourceOpen_, cameraSource, advice);
 
-    // Reflect state changes that happen without a click (e.g. a file reaching its end).
+    if (++statsSinceLog_ >= kStatsPerLogLine) {
+        statsSinceLog_ = 0;
+        if (controller_.isPlaying()) controller_.logPlayback(s);
+        limitLogSize();
+    }
+
+    // Playback can end without a click.
     updatePlayPauseButton();
+    checkDevices();
 }
 
 void MainWindow::onExport() {
@@ -505,7 +590,8 @@ void MainWindow::onExport() {
 
     const bool isCamera = sourceKind_ == SourceKind::Camera;
     ExportSettingsDialog::Seed seed;
-    seed.magnification = controller_.magnification(); // framerate = current Capture FPS
+    seed.magnification = controller_.magnification();
+    seed.pipeline = controller_.pipelineMode();
     seed.grayscale = controller_.grayscaleEnabled();
     seed.grayscaleAvailable = controller_.sourceChannels() != 1;
     seed.preprocess = controller_.preprocess();
@@ -515,6 +601,7 @@ void MainWindow::onExport() {
     seed.frameCount = static_cast<int>(controller_.frameCount());
     seed.inFrame = static_cast<int>(timeline_->inFrame());
     seed.outFrame = static_cast<int>(timeline_->outFrame());
+    seed.sourcePath = currentFilePath_;
     seed.suggestedBaseName = isCamera ? QStringLiteral("camera")
                                       : QFileInfo(currentFilePath_).completeBaseName();
 
@@ -523,6 +610,15 @@ void MainWindow::onExport() {
     exportRequest_ = dlg.request();
 
     setExportUiActive(true);
+    if (isCamera) {
+        recBuf_ = std::make_shared<RecordingBuffer>(kRecordingCapBytes);
+        if (!controller_.beginCameraRecording(recBuf_)) {
+            recBuf_.reset();
+            setExportUiActive(false);
+            showFailure(this, "Export failed", "Camera not found. Reconnect it and try again.");
+            return;
+        }
+    }
     exportActive_ = true;
 
     exportProgress_ = new ExportProgressDialog(isCamera, this);
@@ -531,20 +627,17 @@ void MainWindow::onExport() {
             &MainWindow::onStopRecording);
 
     if (isCamera) {
-        // Record raw frames losslessly into a buffer; process them after Stop Recording.
         recordingPhase_ = true;
-        recBuf_ = std::make_shared<RecordingBuffer>(kRecordingCapBytes);
         recElapsed_.start();
-        controller_.beginCameraRecording(recBuf_);
     } else {
-        // Halt live playback; the exporter opens its own capture.
+        // The exporter opens the file itself.
         recordingPhase_ = false;
         controller_.pause();
         startFileProcessing();
     }
     exportProgress_->show();
     if (isCamera) {
-        // Anchor the dialog near the window's bottom so the live raw feed stays visible.
+        // Near the bottom, so the live image stays visible.
         const QRect g = geometry();
         exportProgress_->move(g.center().x() - exportProgress_->width() / 2,
                               g.bottom() - exportProgress_->height() - 48);
@@ -560,13 +653,14 @@ void MainWindow::setExportUiActive(bool active) {
     if (!active && exportResume_) {
         controller_.play();
         exportResume_ = false;
+    } else if (!active) {
+        controller_.refresh(); // the view still shows the last exported frame
     }
     updatePlayPauseButton();
 }
 
 void MainWindow::startFileProcessing() {
-    // Publishing to the display mailbox previews the render live; the paused live source is not
-    // touching the mailbox.
+    // The paused source does not write to the mailbox, so the export can show its preview there.
     exporter_.start(std::make_unique<FileExportFrameSource>(currentFilePath_.toStdString(),
                                                             exportRequest_.startFrame,
                                                             exportRequest_.endFrame),
@@ -576,9 +670,14 @@ void MainWindow::startFileProcessing() {
 void MainWindow::onStopRecording() {
     if (!recordingPhase_) return;
     recordingPhase_ = false;
-    controller_.endCameraRecording(); // must quiesce the camera before taking the frames
+    controller_.endCameraRecording(); // pause the camera before taking the frames
 
     std::deque<cv::Mat> frames = recBuf_->takeFrames();
+    if (frames.empty()) {
+        finishExport();
+        showFailure(this, "Export failed", "The camera sent no frames.");
+        return;
+    }
     if (exportProgress_) exportProgress_->showProcessingPhase();
     exporter_.start(std::make_unique<BufferExportFrameSource>(std::move(frames)), exportRequest_,
                     controller_.mailbox());
@@ -588,7 +687,7 @@ void MainWindow::onExportAborted() {
     if (!exportActive_) return;
     exporter_.abort();
     if (recordingPhase_) controller_.endCameraRecording();
-    exporter_.join(); // bounded: the worker checks abort once per frame
+    exporter_.join(); // waits for at most one frame
     finishExport();
 }
 
@@ -600,8 +699,6 @@ void MainWindow::pollExport() {
             exportProgress_->setRecordingStats(recElapsed_.elapsed(),
                                                static_cast<qint64>(recBuf_->frameCount()),
                                                static_cast<qint64>(recBuf_->byteCount()));
-        // The buffer hit its RAM cap and self-closed: finish via the same path as Stop Recording,
-        // so the frames captured so far are still processed and written.
         if (recBuf_ && recBuf_->limitReached()) {
             const double capGb =
                 static_cast<double>(recBuf_->capacityBytes()) / (1024.0 * 1024.0 * 1024.0);
@@ -610,6 +707,8 @@ void MainWindow::pollExport() {
                 this, "Recording limit reached",
                 QString("Recording stopped at the %1 GB memory limit. Processing the frames captured "
                         "so far.").arg(capGb, 0, 'f', 1));
+        } else if (controller_.cameraLost()) {
+            onStopRecording();
         }
         return;
     }
@@ -634,7 +733,7 @@ void MainWindow::pollExport() {
         exporter_.join();
         const QString msg = QString::fromStdString(p.error);
         finishExport();
-        QMessageBox::warning(this, "Export failed", msg);
+        showFailure(this, "Export failed", msg);
         break;
     }
     case ExportPhase::Aborted:
@@ -649,7 +748,7 @@ void MainWindow::pollExport() {
 void MainWindow::finishExport() {
     exportTimer_->stop();
     if (exportProgress_) {
-        exportProgress_->markFinished(); // so close() doesn't read as an abort
+        exportProgress_->markFinished(); // close() would count as an abort
         exportProgress_->close();
         exportProgress_->deleteLater();
         exportProgress_ = nullptr;

@@ -26,8 +26,7 @@ MutableFrameRef FramePool::acquire() {
         core_->freeList.pop_back();
     }
 
-    // The deleter keeps the core (which owns `f` via storage) alive and only returns the
-    // pointer to the free list; it never deletes `f`.
+    // The captured core keeps `f` alive, so the deleter only returns it to the free list.
     std::shared_ptr<Core> core = core_;
     return MutableFrameRef(f, [core](Frame* p) {
         std::lock_guard<std::mutex> lg(core->m);
@@ -47,7 +46,7 @@ void FramePool::stop() {
 void FramePool::reset() {
     std::lock_guard<std::mutex> lg(core_->m);
     core_->stopped = false;
-    // In-flight frames rejoin the free list via their deleter; storage is not rebuilt.
+    // Frames in flight return to the free list through their deleter.
 }
 
 } // namespace livim

@@ -3,19 +3,30 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QColor>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QOpenGLShaderProgram>
+#include <QPalette>
 #include <QRubberBand>
+#include <QShowEvent>
 #include <QTimer>
+#include <QVBoxLayout>
 
+#include "core/GpuSupport.hpp"
 #include "core/Instrumentation.hpp"
-#include "core/LatestFrameMailbox.hpp"
+#include "core/Log.hpp"
+#include "processing/wgpu/WgpuContext.hpp"
+#include "processing/wgpu/WgpuOps.hpp"
 
 namespace livim {
 namespace {
 
-// Fullscreen quad, clip-space position + texcoord; v is flipped so cv::Mat row 0 maps to screen top.
+constexpr double kRoiOutlineWidth = 2.0; // in device-independent pixels
+
+// v is flipped, so row 0 of a cv::Mat is at the top.
 constexpr float kQuad[] = {
     // x     y     u    v
     -1.f, -1.f, 0.f, 1.f,
@@ -34,13 +45,12 @@ void main() {
 }
 )";
 
-// Colour textures hold BGR bytes uploaded as RGB, so the shader outputs .bgr to swizzle back;
-// gray is a single-channel GL_R8 texture replicated across RGB. Requires GLSL 330 core.
+// BGR bytes are uploaded as RGB and swizzled back here. Gray uses a single-channel texture.
 constexpr char kFragmentShader[] = R"(#version 330 core
 in vec2 vTex;
 out vec4 FragColor;
 uniform sampler2D uTex;
-uniform int uGrayscale; // 1 = single-channel texture, 0 = BGR-in-RGB texture
+uniform int uGrayscale;
 void main() {
     if (uGrayscale == 1) {
         float g = texture(uTex, vTex).r;
@@ -55,10 +65,12 @@ void main() {
 
 DisplayWidget::DisplayWidget(QWidget* parent) : QOpenGLWidget(parent) {
     presentTimer_ = new QTimer(this);
-    presentTimer_->setInterval(8); // ~120 Hz poll; vsync caps actual present rate
-    connect(presentTimer_, &QTimer::timeout, this, [this] { update(); });
+    presentTimer_->setInterval(8); // limited further by vsync
+    connect(presentTimer_, &QTimer::timeout, this, [this] {
+        const DisplayFrameRef latest = mailbox_ ? mailbox_->latest() : nullptr;
+        if (latest && latest != shown_) update();
+    });
 
-    // Mouse-transparent so ROI drags pass through to the widget.
     for (QLabel*& lbl : paneLabel_) {
         lbl = new QLabel(this);
         lbl->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -66,11 +78,18 @@ DisplayWidget::DisplayWidget(QWidget* parent) : QOpenGLWidget(parent) {
                            " padding: 2px 6px; border-radius: 3px; font-weight: bold;");
         lbl->hide();
     }
+
+    hint_ = new QLabel(QStringLiteral("No video loaded or camera opened"), this);
+    hint_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    hint_->setAlignment(Qt::AlignCenter);
+    hint_->setStyleSheet("color: rgb(170,170,170); background-color: rgba(0,0,0,150);"
+                                 " padding: 2px 6px; border-radius: 3px;");
+    auto* hintLayout = new QVBoxLayout(this);
+    hintLayout->addWidget(hint_, 0, Qt::AlignCenter);
 }
 
 DisplayWidget::~DisplayWidget() {
-    // GL deletes need a current context; context() is null if initializeGL never ran or after
-    // context loss -- skip the deletes then (the driver already reclaimed the resources).
+    // Without a context, the driver has already freed the resources.
     if (context()) {
         makeCurrent();
         for (Tex* t : {&texProc_, &texOrig_}) {
@@ -88,7 +107,14 @@ DisplayWidget::~DisplayWidget() {
 }
 
 void DisplayWidget::initializeGL() {
-    initializeOpenGLFunctions();
+    const auto glString = [this](GLenum name) {
+        const auto* s = reinterpret_cast<const char*>(context()->functions()->glGetString(name));
+        return s ? s : "unknown";
+    };
+    LIVIM_LOG_INFO("OpenGL " << glString(GL_VERSION) << ", " << glString(GL_RENDERER) << ", "
+                             << glString(GL_VENDOR));
+    glReady_ = initializeOpenGLFunctions();
+    if (!glReady_) return;
     glClearColor(0.f, 0.f, 0.f, 1.f);
 
     program_ = new QOpenGLShaderProgram(this);
@@ -127,38 +153,47 @@ void DisplayWidget::initializeGL() {
 }
 
 void DisplayWidget::resizeGL(int /*w*/, int /*h*/) {
-    // Letterbox viewports are computed per-frame in paintGL from the current frame's aspect.
+    // The viewports depend on the frame and are set in paintGL().
+}
+
+MemSpace DisplayWidget::preferredInputSpace() const {
+    return hasUsableWebGpu() ? MemSpace::Gpu : MemSpace::Cpu;
 }
 
 void DisplayWidget::uploadFrame(const Frame& f, Tex& tex) {
-    const cv::Mat& src = f.image;
+    const cv::Mat* src = &f.cpu;
+    if (f.space == MemSpace::Gpu) {
+        WgpuContext* ctx = WgpuContext::instance();
+        if (!ctx || ctx->broken() || !f.wgpu || f.wgpu->empty() || !wgpuDownload(*ctx, *f.wgpu, tex.scratch))
+            return;
+        src = &tex.scratch;
+    }
 
-    const int channels = src.channels();
+    const int channels = src->channels();
     const GLint internalFormat = (channels == 1) ? GL_R8 : GL_RGB8;
     const GLenum pixelFormat = (channels == 1) ? GL_RED : GL_RGB;
 
     glBindTexture(GL_TEXTURE_2D, tex.id);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    // Handle a non-contiguous cv::Mat (row padding) via row length in pixels.
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, static_cast<GLint>(src.step / src.elemSize()));
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, static_cast<GLint>(src->step / src->elemSize()));
 
     if (f.width != tex.w || f.height != tex.h || channels != tex.channels) {
         glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, f.width, f.height, 0, pixelFormat,
-                     GL_UNSIGNED_BYTE, src.data);
+                     GL_UNSIGNED_BYTE, src->data);
         tex.w = f.width;
         tex.h = f.height;
         tex.channels = channels;
     } else {
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, f.width, f.height, pixelFormat, GL_UNSIGNED_BYTE,
-                        src.data);
+                        src->data);
     }
 
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-void DisplayWidget::drawTexture(const Tex& tex, int vx, int vy, int vw, int vh) {
-    if (tex.w <= 0 || tex.h <= 0 || vw <= 0 || vh <= 0) return;
+QRect DisplayWidget::drawTexture(const Tex& tex, int vx, int vy, int vw, int vh) {
+    if (tex.w <= 0 || tex.h <= 0 || vw <= 0 || vh <= 0) return {};
 
     const float frameAR = static_cast<float>(tex.w) / static_cast<float>(tex.h);
     const float regionAR = static_cast<float>(vw) / static_cast<float>(vh);
@@ -170,7 +205,8 @@ void DisplayWidget::drawTexture(const Tex& tex, int vx, int vy, int vw, int vh) 
         w = vw;
         h = static_cast<int>(static_cast<float>(vw) / frameAR);
     }
-    glViewport(vx + (vw - w) / 2, vy + (vh - h) / 2, w, h);
+    const QRect picture(vx + (vw - w) / 2, vy + (vh - h) / 2, w, h);
+    glViewport(picture.x(), picture.y(), w, h);
 
     program_->bind();
     vao_.bind();
@@ -182,6 +218,35 @@ void DisplayWidget::drawTexture(const Tex& tex, int vx, int vy, int vw, int vh) 
     glBindTexture(GL_TEXTURE_2D, 0);
     vao_.release();
     program_->release();
+    return picture;
+}
+
+void DisplayWidget::drawRoiOutline(const cv::Rect& roi, const Tex& tex, const QRect& picture) {
+    const double sx = static_cast<double>(picture.width()) / tex.w;
+    const double sy = static_cast<double>(picture.height()) / tex.h;
+    const int left = picture.x() + static_cast<int>(std::lround(roi.x * sx));
+    const int right = picture.x() + static_cast<int>(std::lround((roi.x + roi.width) * sx));
+    const int bottom = picture.y() + static_cast<int>(std::lround((tex.h - roi.y - roi.height) * sy));
+    const int top = picture.y() + static_cast<int>(std::lround((tex.h - roi.y) * sy));
+
+    // Outside the region, unless it touches the edge of the picture.
+    const int line = std::max(1, static_cast<int>(std::lround(kRoiOutlineWidth * devicePixelRatioF())));
+    const QRect outer = QRect(left - line, bottom - line, right - left + 2 * line, top - bottom + 2 * line)
+                            .intersected(picture);
+
+    const QColor color = palette().color(QPalette::Highlight);
+    glClearColor(color.redF(), color.greenF(), color.blueF(), 1.f);
+    glEnable(GL_SCISSOR_TEST);
+    const auto fill = [this](int x, int y, int w, int h) {
+        glScissor(x, y, w, h);
+        glClear(GL_COLOR_BUFFER_BIT);
+    };
+    fill(outer.x(), outer.y(), outer.width(), line);
+    fill(outer.x(), outer.y() + outer.height() - line, outer.width(), line);
+    fill(outer.x(), outer.y(), line, outer.height());
+    fill(outer.x() + outer.width() - line, outer.y(), line, outer.height());
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0.f, 0.f, 0.f, 1.f);
 }
 
 int DisplayWidget::layoutPanes(Pane panes[2]) const {
@@ -196,21 +261,31 @@ int DisplayWidget::layoutPanes(Pane panes[2]) const {
         return 1;
     case ViewMode::SideBySide: {
         const double half = W * 0.5;
-        panes[0] = {QRectF(0, 0, half, H), true};          // original = left
-        panes[1] = {QRectF(half, 0, W - half, H), false};  // processed = right
+        panes[0] = {QRectF(0, 0, half, H), true};
+        panes[1] = {QRectF(half, 0, W - half, H), false};
         return 2;
     }
     case ViewMode::Stacked: {
         const double half = H * 0.5;
-        panes[0] = {QRectF(0, 0, W, half), true};          // original = top
-        panes[1] = {QRectF(0, half, W, H - half), false};  // processed = bottom
+        panes[0] = {QRectF(0, 0, W, half), true};
+        panes[1] = {QRectF(0, half, W, H - half), false};
         return 2;
     }
     }
     return 0;
 }
 
+void DisplayWidget::showEvent(QShowEvent* e) {
+    QOpenGLWidget::showEvent(e);
+    // Qt has called initializeGL() by now, unless it could not create a context.
+    if (glReady_) return;
+    LIVIM_LOG_ERROR("OpenGL 3.3 is not available");
+    hint_->setText(QStringLiteral("Cannot show video: OpenGL 3.3 is not available.\nUpdate the graphics driver."));
+    hint_->show();
+}
+
 void DisplayWidget::paintGL() {
+    if (!glReady_) return;
     const qreal dpr = devicePixelRatioF();
     const int fbW = static_cast<int>(width() * dpr);
     const int fbH = static_cast<int>(height() * dpr);
@@ -218,50 +293,52 @@ void DisplayWidget::paintGL() {
     glViewport(0, 0, fbW, fbH);
     glClear(GL_COLOR_BUFFER_BIT);
 
-    const auto presentable = [](const FrameRef& f) { return f && !f->image.empty(); };
+    const auto presentable = [](const FrameRef& f) {
+        return f && ((f->space == MemSpace::Cpu && !f->cpu.empty()) ||
+                     (f->space == MemSpace::Gpu && f->wgpu && !f->wgpu->empty()));
+    };
 
     const DisplayFrameRef df = mailbox_ ? mailbox_->latest() : nullptr;
-    if (df && presentable(df->processed)) {
+    if (df && df != shown_ && presentable(df->processed)) {
         const Frame& proc = *df->processed;
-        // Both frames are published together; one seq check keeps the panes in lockstep.
-        if (proc.seq != lastSeq_) {
-            const bool needProc = (viewMode_ != ViewMode::Original);
-            const bool needOrig = (viewMode_ != ViewMode::Processed);
-            if (needProc) uploadFrame(proc, texProc_);
-            if (needOrig && presentable(df->original)) uploadFrame(*df->original, texOrig_);
-            if (instr_) {
-                if (lastSeq_ != kNoSeq && proc.seq > lastSeq_ + 1)
-                    instr_->addDisplaySkipped(proc.seq - lastSeq_ - 1);
-                instr_->onDisplayed();
-            }
-            lastSeq_ = proc.seq;
+        const bool needProc = (viewMode_ != ViewMode::Original);
+        const bool needOrig = (viewMode_ != ViewMode::Processed);
+        if (needProc) uploadFrame(proc, texProc_);
+        if (needOrig && presentable(df->original)) uploadFrame(*df->original, texOrig_);
+        if (instr_) {
+            if (shown_ && proc.seq > shown_->processed->seq + 1)
+                instr_->addDisplaySkipped(proc.seq - shown_->processed->seq - 1);
+            instr_->onDisplayed();
         }
+        shown_ = df;
     }
 
     Pane panes[2];
     const int n = layoutPanes(panes);
     for (int i = 0; i < n; ++i) {
-        const Tex& t = panes[i].original ? texOrig_ : texProc_;
+        const Tex& t = panes[i].showsOriginal ? texOrig_ : texProc_;
         if (t.w <= 0) continue;
         const QRectF& r = panes[i].region;
         const int vx = static_cast<int>(std::lround(r.x() * dpr));
         const int vw = static_cast<int>(std::lround(r.width() * dpr));
         const int vh = static_cast<int>(std::lround(r.height() * dpr));
-        const int vy = static_cast<int>(std::lround(fbH - (r.y() + r.height()) * dpr)); // GL y up
-        drawTexture(t, vx, vy, vw, vh);
+        const int vy = static_cast<int>(std::lround(fbH - (r.y() + r.height()) * dpr)); // GL's y axis points up
+        const QRect picture = drawTexture(t, vx, vy, vw, vh);
+        if (!panes[i].showsOriginal && shown_ && !shown_->processRoi.empty() && !picture.isEmpty())
+            drawRoiOutline(shown_->processRoi, t, picture);
     }
 
-    // Reposition the labels only on a layout change; doing it per frame churns the widgets.
+    // Moving the labels on every frame would be slow.
     const int texW = texProc_.w > 0 ? texProc_.w : texOrig_.w;
     const int texH = texProc_.h > 0 ? texProc_.h : texOrig_.h;
-    if (width() != lblSigW_ || height() != lblSigH_ || texW != lblSigTexW_ ||
-        texH != lblSigTexH_ || static_cast<int>(viewMode_) != lblSigMode_) {
+    if (width() != labelLayoutW_ || height() != labelLayoutH_ || texW != labelLayoutTexW_ ||
+        texH != labelLayoutTexH_ || static_cast<int>(viewMode_) != labelLayoutMode_) {
         updateLabels();
-        lblSigW_ = width();
-        lblSigH_ = height();
-        lblSigTexW_ = texW;
-        lblSigTexH_ = texH;
-        lblSigMode_ = static_cast<int>(viewMode_);
+        labelLayoutW_ = width();
+        labelLayoutH_ = height();
+        labelLayoutTexW_ = texW;
+        labelLayoutTexH_ = texH;
+        labelLayoutMode_ = static_cast<int>(viewMode_);
     }
 }
 
@@ -271,12 +348,12 @@ void DisplayWidget::updateLabels() {
     for (int i = 0; i < 2; ++i) {
         QLabel* lbl = paneLabel_[i];
         if (!lbl) continue;
-        const bool shown = (i < n) && ((panes[i].original ? texOrig_.w : texProc_.w) > 0);
+        const bool shown = (i < n) && ((panes[i].showsOriginal ? texOrig_.w : texProc_.w) > 0);
         if (!shown) {
             lbl->hide();
             continue;
         }
-        const QString text = panes[i].original ? QStringLiteral("Original")
+        const QString text = panes[i].showsOriginal ? QStringLiteral("Original")
                                                : QStringLiteral("Processed");
         if (lbl->text() != text) lbl->setText(text);
         lbl->adjustSize();
@@ -290,13 +367,17 @@ void DisplayWidget::updateLabels() {
 void DisplayWidget::setViewMode(ViewMode mode) {
     if (viewMode_ == mode) return;
     viewMode_ = mode;
-    // Force a re-upload on the next paint so switching works while paused.
-    lastSeq_ = kNoSeq;
+    // A paused view needs a new upload to switch.
+    shown_.reset();
     update();
 }
 
+void DisplayWidget::setNoSourceHintVisible(bool visible) {
+    hint_->setVisible(visible || !glReady_);
+}
+
 QRectF DisplayWidget::letterboxRect(const QRectF& region) const {
-    // All panes share geometry; use whichever texture is loaded for the aspect.
+    // Both textures have the same geometry.
     const int tw = texProc_.w > 0 ? texProc_.w : texOrig_.w;
     const int th = texProc_.h > 0 ? texProc_.h : texOrig_.h;
     if (tw <= 0 || th <= 0 || region.width() <= 0.0 || region.height() <= 0.0) return region;
@@ -328,7 +409,7 @@ void DisplayWidget::mousePressEvent(QMouseEvent* e) {
         QOpenGLWidget::mousePressEvent(e);
         return;
     }
-    // Lock the drag to the pane it started in.
+    // A drag stays in the pane where it started.
     roiDrawRect_ = paneImageRect(e->position());
     const QRectF c = roiDrawRect_;
     const QPointF p = e->position();
@@ -357,7 +438,7 @@ void DisplayWidget::mouseReleaseEvent(QMouseEvent* e) {
         return;
     }
     const QRect band = rubberBand_->geometry();
-    rubberBand_->hide(); // but stay armed; the Select ROI toggle owns drawing state
+    rubberBand_->hide(); // drawing stays armed until the ROI button is off
     const QRectF c = roiDrawRect_;
     if (c.width() < 1.0 || c.height() < 1.0) return;
     if (band.width() < 6 || band.height() < 6) return; // ignore stray clicks

@@ -6,18 +6,17 @@
 
 namespace livim {
 
-// Frame-based scrub timeline with draggable IN/OUT handles bounding the active range [in, out).
-// Time is derived from frame / playback fps, not from the file's native rate.
+// Shows time at the playback rate, not at the file's native rate.
 class TimelineView : public QWidget {
     Q_OBJECT
 public:
     explicit TimelineView(QWidget* parent = nullptr);
 
-    void setFrameCount(std::int64_t total);      // <= 0 disables interaction
+    void setFrameCount(std::int64_t total);      // <= 0 disables the timeline
     void setPlayheadFrame(std::int64_t frame);   // ignored while the user is scrubbing
     void setFps(double fps);
-    void setInOut(std::int64_t in, std::int64_t out); // out exclusive; clamps to the clip
-    void resetToStart();                         // snaps the playhead to the in-point
+    void setInOut(std::int64_t in, std::int64_t out); // out is exclusive
+    void resetToStart();                         // to the in-point
 
     std::int64_t frameCount() const { return total_; }
     std::int64_t inFrame() const { return in_; }
@@ -50,7 +49,7 @@ private:
     std::int64_t total_ = 0;
     std::int64_t playhead_ = 0;
     std::int64_t in_ = 0;
-    std::int64_t out_ = 0;   // exclusive; == total_ when the whole clip is selected
+    std::int64_t out_ = 0;   // exclusive
     double       fps_ = 30.0;
     Drag         drag_ = Drag::None;
 };

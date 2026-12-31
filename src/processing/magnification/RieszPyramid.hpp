@@ -4,83 +4,66 @@
 #include <vector>
 
 #include <opencv2/core.hpp>
-#include <opencv2/imgproc.hpp>
 
 #include "processing/magnification/ComplexMat.hpp"
 
-// Riesz pyramid for phase-based motion magnification (reference implementation,
-// src/main/magnification/RieszPyramid.cpp). Single-channel CV_32FC1.
+// After the reference src/main/magnification/RieszPyramid.cpp. All images are CV_32FC1.
 namespace livim {
 
-void cosSin(const cv::Mat& X, CompExpMat& result);
-// Element-wise inverse cosine, with X clamped into [-1, 1].
-void arcCos(const cv::Mat& X, cv::Mat& result);
+// Keeps the even rows and columns. cv::resize with INTER_NEAREST picks the odd ones.
+cv::Mat subsample(const cv::Mat& img);
+// Zeroes everything but the even rows and columns.
+cv::Mat injectZerosEven(const cv::Mat& img);
 
 class RieszPyramidLevel {
-
 public:
-    RieszPyramidLevel();
-    ~RieszPyramidLevel();
-    RieszPyramidLevel(const RieszPyramidLevel& other);
-    RieszPyramidLevel& operator=(const RieszPyramidLevel& other);
-
-    cv::Size itsSize;
-    int itsLvl;
-
-    // Pyramid building.
     cv::Mat itsLowpass;
     ComplexMat itsRiesz;
     cv::Mat itsAmplitude;
     cv::Mat itsAmplitudeBlurred;
-    // Magnification.
     CompExpMat itsPhaseDiff;
     CompExpMat itsHighpassIIR;
     CompExpMat itsLowpassIIR;
 
-    // `octave` is a Laplace pyramid level; this applies the x and y kernels.
-    void build(const cv::Mat& octave, const int lvl);
+    // `band` is a highpass band, or the lowpass residual for the last level.
+    void build(const cv::Mat& band);
 
-    // Movements separated by edges: cos (itsPhase.first) are vertical edges, sin (itsPhase.second)
-    // are horizontal ones.
+    // cos(itsPhaseDiff) holds motion across vertical edges, sin(itsPhaseDiff) across horizontal ones.
     void computePhaseDifferenceAndAmplitude(const RieszPyramidLevel& prior);
 
-    // Multiplies this level's phase difference by alpha, up to a ceiling threshold.
+    // The amplified phase is limited to `threshold`.
     void amplify(double alpha, double threshold);
 
-    void normalize(CompExpMat& result);
+private:
+    // Bandpassed phase, weighted by amplitude and blurred.
+    CompExpMat weightedPhaseChange() const;
 };
 
 class RieszPyramid {
-    typedef std::vector<RieszPyramidLevel>::size_type size_type;
-
 public:
     RieszPyramid();
-    ~RieszPyramid();
-    RieszPyramid(const RieszPyramid& other);
-    RieszPyramid& operator=(const RieszPyramid& other);
+    RieszPyramid(const RieszPyramid&) = delete;
+    RieszPyramid& operator=(const RieszPyramid&) = delete;
 
-    int numLevels;
+    int numLevels = 0;
     std::vector<RieszPyramidLevel> pyrLevels;
 
-    void init(cv::Mat& frame, int levels);
+    void init(const cv::Mat& frame, int levels);
     void buildPyramid(const cv::Mat& frame);
-    const cv::Mat collapsePyramid();
+    cv::Mat collapsePyramid() const;
     void computePhaseDifferenceAndAmplitude(const RieszPyramid& prior);
 
-    // Amplify motion by alpha up to threshold using filtered phase data.
     void amplify(double alpha, double threshold);
 
-    cv::Size getLvlSize(int lvl);
-    std::vector<std::pair<int, int>> getSizes();
+    // Copies the planes the next frame needs from its prior. Call before amplify(), which overwrites
+    // itsLowpass.
+    void copyPriorStateFrom(const RieszPyramid& src);
+
+    std::vector<std::pair<int, int>> getSizes() const; // (height, width) per level
 
 private:
-    // 9x9 filters for pyramid construction, applied before phase unwrapping.
     cv::Mat lowPassFilter;
     cv::Mat highPassFilter;
-
-    // Upsample / subsample without interpolation, for pyramid collapse.
-    const cv::Mat injectZerosEven(cv::Mat& img);
-    const cv::Mat subsample(cv::Mat& img);
 };
 
 } // namespace livim

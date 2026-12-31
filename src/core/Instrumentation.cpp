@@ -14,7 +14,7 @@ void Instrumentation::recordLatency(double ms) {
     latencySumMs_ += ms;
 }
 
-StatsSnapshot Instrumentation::snapshot() {
+StatsSnapshot Instrumentation::snapshot(bool running) {
     StatsSnapshot s;
     s.captured = captured_.load(std::memory_order_relaxed);
     s.processed = processed_.load(std::memory_order_relaxed);
@@ -26,7 +26,10 @@ StatsSnapshot Instrumentation::snapshot() {
     s.queueDepth = queueDepth_.load(std::memory_order_relaxed);
 
     const Timestamp t = now();
-    if (haveLastSnapshot_) {
+    if (!running) {
+        fpsEma_ = dropEma_ = 0.0;
+        haveFpsEma_ = haveDropEma_ = false;
+    } else if (haveLastSnapshot_) {
         const double dt = std::chrono::duration<double>(t - lastSnapshotTs_).count();
         if (dt > 0.0) {
             const std::uint64_t processedDelta = s.processed - lastProcessed_;
@@ -51,7 +54,7 @@ StatsSnapshot Instrumentation::snapshot() {
     lastSnapshotTs_ = t;
     lastProcessed_ = s.processed;
     lastSourceDrops_ = s.sourceDrops;
-    haveLastSnapshot_ = true;
+    haveLastSnapshot_ = running;
 
     {
         std::lock_guard<std::mutex> lg(histMu_);

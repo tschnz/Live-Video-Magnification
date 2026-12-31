@@ -10,10 +10,8 @@
 
 namespace livim {
 
-// Fixed-size pool of reusable Frames; the MutableFrameRef deleter returns buffers to the
-// pool, so cv::Mat storage is reused. On exhaustion acquire() BLOCKS (backpressure).
-// In-flight frames keep the shared Core alive, so storage outlives any outstanding frame
-// even if the FramePool is destroyed.
+// Fixed-size pool. Frames return to it when their last reference drops, and stay valid if the pool is
+// destroyed first.
 class FramePool {
 public:
     explicit FramePool(std::size_t capacity);
@@ -23,10 +21,9 @@ public:
     FramePool(FramePool&&) = delete;
     FramePool& operator=(FramePool&&) = delete;
 
-    // Blocks until a buffer is free. Returns nullptr if the pool was stopped.
+    // Blocks until a frame is free. Returns nullptr if the pool was stopped.
     [[nodiscard]] MutableFrameRef acquire();
 
-    // Unblocks waiters, which then get nullptr from acquire().
     void stop();
 
     void reset();

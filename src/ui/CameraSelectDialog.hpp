@@ -3,7 +3,6 @@
 #include <vector>
 
 #include <QDialog>
-#include <QString>
 
 #include "source/CameraEnumerator.hpp"
 
@@ -12,14 +11,13 @@ class QPushButton;
 
 namespace livim {
 
-// Lists capture devices; selectedDeviceIndex() is the cv::VideoCapture ordinal.
 class CameraSelectDialog : public QDialog {
     Q_OBJECT
 public:
     explicit CameraSelectDialog(QWidget* parent = nullptr);
 
-    int selectedDeviceIndex() const { return selectedIndex_; }     // -1 if none chosen
-    QString selectedDeviceName() const { return selectedName_; }
+    // Only valid once the dialog was accepted.
+    const CameraDevice& selectedDevice() const { return selected_; }
 
 private slots:
     void refresh();
@@ -31,8 +29,7 @@ private:
     QListWidget* list_ = nullptr;
     QPushButton* okButton_ = nullptr;
     std::vector<CameraDevice> devices_;
-    int selectedIndex_ = -1;
-    QString selectedName_;
+    CameraDevice selected_;
 };
 
 } // namespace livim

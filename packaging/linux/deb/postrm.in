@@ -1,6 +1,6 @@
 #!/bin/sh
-# Post-remove: drop the /usr symlinks created by postinst (on upgrade dpkg passes "upgrade",
-# so the links survive). POSIX sh — dpkg runs this under dash.
+# Removes the links created by postinst. On an upgrade dpkg passes "upgrade" and they stay.
+# dpkg runs this under dash, so POSIX sh only.
 set -e
 
 ICON_SIZES="16 32 48 64 128 256 512"

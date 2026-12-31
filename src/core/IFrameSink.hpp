@@ -4,14 +4,12 @@
 
 namespace livim {
 
-// Sink a source can clone grabbed frames into (e.g. lossless camera recording); lives in core/
-// so the source layer never depends on the export layer.
+// Lives in core/ so the source layer does not depend on the export layer.
 class IFrameSink {
 public:
     virtual ~IFrameSink() = default;
 
-    // Must copy `bgr` (the source recycles its buffer right after this returns) and must not
-    // block the calling source thread.
+    // Must copy `bgr`, whose buffer the source reuses, and must not block the source thread.
     virtual void append(const cv::Mat& bgr) = 0;
 };
 

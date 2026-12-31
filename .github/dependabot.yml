@@ -1,0 +1,10 @@
+# Proposes newer versions of the pinned actions in one pull request every six months.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: semiannually
+    groups:
+      actions:
+        patterns: ['*']

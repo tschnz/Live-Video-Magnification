@@ -1,6 +1,5 @@
 #!/bin/sh
-# Post-install: symlink the /opt bundle (PATH binary, desktop entry, icons) into /usr.
-# POSIX sh — dpkg runs this under dash.
+# Links the /opt bundle into /usr. dpkg runs this under dash, so POSIX sh only.
 set -e
 
 PREFIX="@CPACK_PACKAGING_INSTALL_PREFIX@"

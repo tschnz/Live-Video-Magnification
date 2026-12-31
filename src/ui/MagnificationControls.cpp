@@ -35,7 +35,7 @@ QWidget* makeRow(const QString& label, QWidget* w) {
     return row;
 }
 
-// Pull the leading number out of a readout string ("12.5 %" -> 12.5), tolerating a decimal comma.
+// Accepts a decimal comma, e.g. "12,5 %".
 double parseLeadingNumber(const QString& s, bool* ok) {
     static const QRegularExpression re(QStringLiteral("[-+]?[0-9]*[.,]?[0-9]+"));
     const QRegularExpressionMatch m = re.match(s);
@@ -50,7 +50,7 @@ QLineEdit* makeValueEdit(Qt::Alignment align) {
     auto* e = new QLineEdit;
     e->setObjectName("valueReadout");
     e->setAlignment(align | Qt::AlignVCenter);
-    // Measure in the mono font the #valueReadout QSS renders in, or the box under-sizes and clips.
+    // The font of #valueReadout in Theme.cpp. With another one the box is too small and clips.
     QFont f = e->font();
     f.setFamilies({"DejaVu Sans Mono", "Cascadia Code", "Consolas", "Menlo"});
     f.setPixelSize(11);
@@ -58,17 +58,14 @@ QLineEdit* makeValueEdit(Qt::Alignment align) {
     return e;
 }
 
-// The value chip sits on the label row and mirrors the slider's formatted readout; the slider's
-// own readout is hidden.
+// The editable box replaces the slider's own readout.
 QWidget* makeSliderParam(const QString& label, SliderRow* slider) {
     slider->setReadoutVisible(false);
     auto* box = makeValueEdit(Qt::AlignRight);
     box->setText(slider->text());
-    // Never stomp on the user while they are typing.
     QObject::connect(slider, &SliderRow::textChanged, box, [box](const QString& t) {
         if (!box->hasFocus()) box->setText(t);
     });
-    // On commit the accepted, formatted value is reflected back into the box.
     QObject::connect(box, &QLineEdit::editingFinished, slider, [slider, box] {
         bool ok = false;
         const double v = parseLeadingNumber(box->text(), &ok);
@@ -106,18 +103,18 @@ void MagnificationControls::buildUi() {
 
     magModeCombo_ = new QComboBox(this);
     magModeCombo_->setObjectName("valueReadout");
-    // Item order must match MagnificationMode; the index is cast to it directly.
+    // Must match MagnificationMode.
     magModeCombo_->addItem("Motion (Laplace)");
     magModeCombo_->addItem("Motion (Phase)");
     magModeCombo_->addItem("Color");
     magModeCombo_->setToolTip("Eulerian magnification algorithm. To turn magnification off, set the "
-                              "top view selector to \"Show Original\".");
+                              "top view selector to \"Original\".");
 
     captureFpsSpin_ = new QDoubleSpinBox(this);
     captureFpsSpin_->setObjectName("valueReadout");
     captureFpsSpin_->setButtonSymbols(QAbstractSpinBox::NoButtons);
     captureFpsSpin_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    captureFpsSpin_->setRange(1.0, 100000.0); // wide enough for high-speed cameras
+    captureFpsSpin_->setRange(1.0, 100000.0); // high-speed cameras
     captureFpsSpin_->setDecimals(3);
     captureFpsSpin_->setSingleStep(1.0);
     captureFpsSpin_->setSuffix(" FPS");
@@ -127,10 +124,10 @@ void MagnificationControls::buildUi() {
         "True capture rate of the footage. Used only by the processing step (Colour/Riesz temporal "
         "filters and the Nyquist limit on the Hz cutoffs). Independent of playback / output speed.");
 
-    // Shared width for Mode + Capture FPS, measured in the chip's mono font.
+    // The font of #valueReadout in Theme.cpp.
     QFont chipFont = magModeCombo_->font();
     chipFont.setFamilies({"DejaVu Sans Mono", "Cascadia Code", "Consolas", "Menlo"});
-    chipFont.setPixelSize(11); // matches the #valueReadout QSS
+    chipFont.setPixelSize(11);
     const int fieldW = QFontMetrics(chipFont).horizontalAdvance(QStringLiteral("Motion (Laplace)")) + 34;
     magModeCombo_->setFixedWidth(fieldW);
     captureFpsSpin_->setFixedWidth(fieldW);
@@ -151,12 +148,9 @@ void MagnificationControls::buildUi() {
     wavelengthRow_ = makeSliderParam("Cutoff Wavelength", wavelengthSlider_);
     g->addWidget(wavelengthRow_);
 
-    // Temporal band: Hz chips and caption above the dual slider, BPM labels under the slider ends
-    // (inset 9px to align under the chips' text).
     freqSlider_ = new RangeSlider(this);
     lowFreqEdit_ = makeValueEdit(Qt::AlignLeft);
     highFreqEdit_ = makeValueEdit(Qt::AlignRight);
-    // Bad input restores the last good text.
     connect(lowFreqEdit_, &QLineEdit::editingFinished, this, [this] {
         bool ok = false;
         const double hz = parseLeadingNumber(lowFreqEdit_->text(), &ok);
@@ -227,8 +221,8 @@ void MagnificationControls::buildUi() {
             [this](double, double) { onSettingChanged(); });
     connect(chromSlider_, &SliderRow::valueChanged, this, &MagnificationControls::onSettingChanged);
     connect(levelsSlider_, &SliderRow::valueChanged, this, &MagnificationControls::onSettingChanged);
-    // Capture FPS moves the Nyquist limit, so re-clamp the Hz cutoffs before publishing. Saving and
-    // restoring the guard keeps an outer silent seed from emitting mid-seed.
+    // Capture FPS moves the Nyquist limit. Restoring the previous value of updating_ keeps an outer
+    // setParams() silent.
     connect(captureFpsSpin_, &QDoubleSpinBox::valueChanged, this, [this] {
         const bool wasUpdating = updating_;
         updating_ = true;
@@ -244,16 +238,16 @@ void MagnificationControls::buildUi() {
     });
 }
 
-// Ranges, suffixes, row visibility, Nyquist clamp and Levels cap only. Writes no values and emits
-// nothing; the caller must hold updating_ true.
+// Writes no values. The caller must hold updating_ true.
 void MagnificationControls::configureModeUi(MagnificationMode mode) {
+    // With one level the motion modes have no band to magnify.
     const int levelCap = maxLevels_ > 0 ? maxLevels_ : 8;
-    levelsSlider_->setRange(1.0, static_cast<double>(levelCap));
+    const int minLevels = mode == MagnificationMode::Color ? 1 : std::min(2, levelCap);
+    levelsSlider_->setRange(static_cast<double>(minLevels), static_cast<double>(levelCap));
     levelsSlider_->setSingleStep(1.0);
     levelsSlider_->setDecimals(0);
 
-    // The upper handle must stay below Nyquist (fps/2) or the temporal filter degenerates; the
-    // 0.05 Hz floor keeps the low end off DC.
+    // The filter degenerates at Nyquist, and the lower limit keeps the band off DC.
     const double fps = captureFpsSpin_->value();
     const double nyquist = (fps > 0.0 ? fps : 30.0) / 2.0;
     freqSlider_->setStep(0.01);
@@ -280,7 +274,7 @@ void MagnificationControls::configureModeUi(MagnificationMode mode) {
         wavelengthSlider_->setDecimals(1);
         wavelengthSlider_->setSuffix(" %");
         wavelengthRow_->setVisible(true);
-        chromRow_->setVisible(!grayscale_); // no chrominance on a single-channel pipeline
+        chromRow_->setVisible(!grayscale_);
         break;
     case MagnificationMode::Phase:
         wavelengthSlider_->setRange(0.0, 100.0);
@@ -302,8 +296,7 @@ void MagnificationControls::configureModeUi(MagnificationMode mode) {
     resetButton_->setVisible(!none);
 }
 
-// Writes happen under the updating_ guard so per-widget signals don't publish intermediate states;
-// one emit follows at the end.
+// The updating_ guard turns the many changes into one signal.
 void MagnificationControls::applyModeDefaults(MagnificationMode mode) {
     updating_ = true;
     configureModeUi(mode);
@@ -313,7 +306,7 @@ void MagnificationControls::applyModeDefaults(MagnificationMode mode) {
 
     amplificationSlider_->setValue(static_cast<double>(d.amplification));
     wavelengthSlider_->setValue(d.wavelength);
-    freqSlider_->setValues(d.low, d.high);
+    freqSlider_->setValues(d.lowHz, d.highHz);
     chromSlider_->setValue(static_cast<double>(d.chroma));
     levelsSlider_->setValue(static_cast<double>(std::min(d.levels, levelCap)));
 
@@ -326,15 +319,15 @@ void MagnificationControls::setParams(const MagnificationParams& params) {
     const MagUiValues v = toUi(params);
     updating_ = true;
     {
-        const QSignalBlocker block(*magModeCombo_); // don't trigger applyModeDefaults
+        const QSignalBlocker block(*magModeCombo_); // would load the mode's defaults
         magModeCombo_->setCurrentIndex(static_cast<int>(v.mode));
     }
-    captureFpsSpin_->setValue(v.captureFps > 0.0 ? v.captureFps : 30.0); // Nyquist, so set it first
+    captureFpsSpin_->setValue(v.captureFps > 0.0 ? v.captureFps : 30.0); // first, because it sets the Nyquist limit
     configureModeUi(v.mode);
     amplificationSlider_->setValue(static_cast<double>(v.amplification));
     levelsSlider_->setValue(static_cast<double>(v.levels));
     wavelengthSlider_->setValue(v.wavelength);
-    freqSlider_->setValues(v.low, v.high);
+    freqSlider_->setValues(v.lowHz, v.highHz);
     chromSlider_->setValue(static_cast<double>(v.chroma));
     updating_ = false;
     refreshFreqReadouts();
@@ -358,23 +351,22 @@ void MagnificationControls::refreshFreqReadouts() {
 MagnificationParams MagnificationControls::collectParams() const {
     MagUiValues v;
     v.mode = static_cast<MagnificationMode>(magModeCombo_->currentIndex());
-    v.amplification = static_cast<int>(amplificationSlider_->value());
+    v.amplification = static_cast<int>(std::lround(amplificationSlider_->value()));
     v.wavelength = wavelengthSlider_->value();
-    v.low = freqSlider_->lowValue();
-    v.high = freqSlider_->highValue();
-    v.chroma = static_cast<int>(chromSlider_->value());
-    v.levels = static_cast<int>(levelsSlider_->value());
+    v.lowHz = freqSlider_->lowValue();
+    v.highHz = freqSlider_->highValue();
+    v.chroma = static_cast<int>(std::lround(chromSlider_->value()));
+    v.levels = static_cast<int>(std::lround(levelsSlider_->value()));
     v.captureFps = captureFpsSpin_->value();
     return toParams(v);
 }
 
 void MagnificationControls::setMaxLevels(int maxLevels) {
     maxLevels_ = maxLevels;
-    const int cap = maxLevels > 0 ? maxLevels : 8;
     updating_ = true;
-    levelsSlider_->setRange(1.0, static_cast<double>(cap)); // SliderRow clamps the current value
+    configureModeUi(static_cast<MagnificationMode>(magModeCombo_->currentIndex()));
     updating_ = false;
-    // Re-emit so the processor gets the possibly clamped level count.
+    // The level count may have been clamped.
     emit magnificationChanged(collectParams());
 }
 
@@ -383,15 +375,14 @@ void MagnificationControls::setCaptureFps(double fps) {
     captureFpsSpin_->setValue(fps > 0.0 ? fps : 30.0);
     configureModeUi(static_cast<MagnificationMode>(magModeCombo_->currentIndex()));
     updating_ = false;
-    refreshFreqReadouts(); // the band may have been clamped to the new Nyquist
+    refreshFreqReadouts(); // the band may have been clamped
     emit magnificationChanged(collectParams());
 }
 
 void MagnificationControls::setGrayscale(bool on) {
     if (grayscale_ == on) return;
     grayscale_ = on;
-    // Save/restore updating_ so a range re-clamp inside configureModeUi cannot republish; grayscale
-    // is published separately.
+    // A clamped range must not emit here.
     const bool wasUpdating = updating_;
     updating_ = true;
     configureModeUi(static_cast<MagnificationMode>(magModeCombo_->currentIndex()));
