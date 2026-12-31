@@ -82,8 +82,7 @@ DisplayWidget::DisplayWidget(QWidget* parent) : QOpenGLWidget(parent) {
     hint_ = new QLabel(QStringLiteral("No video loaded or camera opened"), this);
     hint_->setAttribute(Qt::WA_TransparentForMouseEvents);
     hint_->setAlignment(Qt::AlignCenter);
-    hint_->setStyleSheet("color: rgb(170,170,170); background-color: rgba(0,0,0,150);"
-                                 " padding: 2px 6px; border-radius: 3px;");
+    hint_->setObjectName("emptyViewHint");
     auto* hintLayout = new QVBoxLayout(this);
     hintLayout->addWidget(hint_, 0, Qt::AlignCenter);
 }
@@ -115,7 +114,6 @@ void DisplayWidget::initializeGL() {
                              << glString(GL_VENDOR));
     glReady_ = initializeOpenGLFunctions();
     if (!glReady_) return;
-    glClearColor(0.f, 0.f, 0.f, 1.f);
 
     program_ = new QOpenGLShaderProgram(this);
     program_->addShaderFromSourceCode(QOpenGLShader::Vertex, kVertexShader);
@@ -246,7 +244,6 @@ void DisplayWidget::drawRoiOutline(const cv::Rect& roi, const Tex& tex, const QR
     fill(outer.x(), outer.y(), line, outer.height());
     fill(outer.x() + outer.width() - line, outer.y(), line, outer.height());
     glDisable(GL_SCISSOR_TEST);
-    glClearColor(0.f, 0.f, 0.f, 1.f);
 }
 
 int DisplayWidget::layoutPanes(Pane panes[2]) const {
@@ -285,13 +282,19 @@ void DisplayWidget::showEvent(QShowEvent* e) {
 }
 
 void DisplayWidget::paintGL() {
+    // Black around a video, the window color while there is none.
+    const bool empty = !hint_->isHidden();
+    const QColor background = empty ? palette().color(QPalette::Window) : QColor(Qt::black);
+    QOpenGLFunctions* gl = context()->functions(); // works without OpenGL 3.3
+    gl->glClearColor(background.redF(), background.greenF(), background.blueF(), 1.f);
+    gl->glClear(GL_COLOR_BUFFER_BIT);
     if (!glReady_) return;
+
     const qreal dpr = devicePixelRatioF();
     const int fbW = static_cast<int>(width() * dpr);
     const int fbH = static_cast<int>(height() * dpr);
 
     glViewport(0, 0, fbW, fbH);
-    glClear(GL_COLOR_BUFFER_BIT);
 
     const auto presentable = [](const FrameRef& f) {
         return f && ((f->space == MemSpace::Cpu && !f->cpu.empty()) ||
@@ -314,7 +317,7 @@ void DisplayWidget::paintGL() {
     }
 
     Pane panes[2];
-    const int n = layoutPanes(panes);
+    const int n = empty ? 0 : layoutPanes(panes); // the textures still hold the last video
     for (int i = 0; i < n; ++i) {
         const Tex& t = panes[i].showsOriginal ? texOrig_ : texProc_;
         if (t.w <= 0) continue;
@@ -374,6 +377,7 @@ void DisplayWidget::setViewMode(ViewMode mode) {
 
 void DisplayWidget::setNoSourceHintVisible(bool visible) {
     hint_->setVisible(visible || !glReady_);
+    update();
 }
 
 QRectF DisplayWidget::letterboxRect(const QRectF& region) const {
