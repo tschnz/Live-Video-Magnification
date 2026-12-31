@@ -58,7 +58,8 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           ./scripts/setup-linux.sh --packages-only
-          apt-get install -y ca-certificates file patchelf python3-venv rpm xvfb zstd zsync
+          # libharfbuzz0b: the AppImage takes it from the system, and a bare container has none.
+          apt-get install -y ca-certificates file libharfbuzz0b patchelf python3-venv rpm xvfb zstd zsync
 
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'

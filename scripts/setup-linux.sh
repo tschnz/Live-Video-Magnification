@@ -33,7 +33,7 @@ APT_PKGS=(
     build-essential ninja-build cmake pkg-config nasm git curl zip unzip tar
     autoconf autoconf-archive automake libtool
     libgl1-mesa-dev libglu1-mesa-dev libegl1-mesa-dev
-    libx11-dev libx11-xcb-dev libxext-dev libxfixes-dev libxi-dev libxrender-dev
+    libx11-dev libx11-xcb-dev libxext-dev libxfixes-dev libxi-dev libxrender-dev libsm-dev
     libxcb1-dev libxcb-cursor-dev libxcb-glx0-dev libxcb-keysyms1-dev libxcb-image0-dev libxcb-shm0-dev
     libxcb-icccm4-dev libxcb-sync-dev libxcb-xfixes0-dev libxcb-shape0-dev libxcb-randr0-dev
     libxcb-render-util0-dev libxcb-util-dev libxcb-xinerama0-dev libxcb-xkb-dev libxcb-xinput-dev
@@ -44,7 +44,7 @@ DNF_PKGS=(
     gcc-c++ clang ninja-build cmake pkgconf-pkg-config nasm make git curl zip unzip tar
     autoconf autoconf-archive automake libtool
     mesa-libGL-devel mesa-libGLU-devel mesa-libEGL-devel
-    libX11-devel libXext-devel libXfixes-devel libXi-devel libXrender-devel
+    libX11-devel libXext-devel libXfixes-devel libXi-devel libXrender-devel libSM-devel
     libxcb-devel xcb-util-devel xcb-util-image-devel xcb-util-keysyms-devel xcb-util-wm-devel
     xcb-util-renderutil-devel xcb-util-cursor-devel
     libxkbcommon-devel libxkbcommon-x11-devel fontconfig-devel freetype-devel
@@ -54,7 +54,7 @@ PACMAN_PKGS=(
     base-devel clang cmake ninja nasm git curl zip unzip tar
     autoconf autoconf-archive automake libtool
     mesa glu libglvnd
-    libx11 libxext libxfixes libxi libxrender
+    libx11 libxext libxfixes libxi libxrender libsm
     libxcb xcb-util xcb-util-image xcb-util-keysyms xcb-util-wm xcb-util-renderutil xcb-util-cursor
     libxkbcommon libxkbcommon-x11 fontconfig freetype2
     wayland wayland-protocols
