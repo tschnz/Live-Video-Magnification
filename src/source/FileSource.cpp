@@ -5,6 +5,8 @@
 #include <utility>
 
 #include "core/Instrumentation.hpp"
+#include "core/Log.hpp"
+#include "source/CaptureInfo.hpp"
 
 namespace livim {
 
@@ -12,7 +14,10 @@ FileSource::FileSource(std::string path, FrameQueue* out, FramePool* pool, Instr
     : SourceBase(out, pool, instr), path_(std::move(path)) {}
 
 bool FileSource::open() {
-    if (!cap_.open(path_)) return false;
+    if (!cap_.open(path_)) {
+        LIVIM_LOG_ERROR("cannot open " << path_);
+        return false;
+    }
     const double fps = cap_.get(cv::CAP_PROP_FPS);
     reportedFps_ = (fps > 1.0) ? fps : 30.0;
     frameIntervalUs_ = 1'000'000.0 / reportedFps_;
@@ -22,9 +27,14 @@ bool FileSource::open() {
     frameCount_ = count > 0.0 ? static_cast<std::int64_t>(count) : 0;
     outFrame_.store(-1, std::memory_order_release);
 
+    LIVIM_LOG_INFO("opened " << path_ << ": " << captureInfo(cap_) << ", " << count << " frames");
+
     // OpenCV opens files whose codec it cannot decode, and reveals channels and size only with a frame.
     cv::Mat probe;
-    if (!cap_.read(probe) || probe.empty()) return false;
+    if (!cap_.read(probe) || probe.empty()) {
+        LIVIM_LOG_ERROR("cannot decode the first frame");
+        return false;
+    }
     setNativeChannels(probe.channels());
     setNativeSize(probe.cols, probe.rows);
     cap_.set(cv::CAP_PROP_POS_FRAMES, 0);
@@ -102,6 +112,9 @@ void FileSource::run() {
         if (!frame) break;
 
         if (!cap_.read(frame->cpu)) {
+            if (nextFrame_ < frameCount_)
+                LIVIM_LOG_WARNING("cannot read frame " << nextFrame_ << " of " << frameCount_
+                                                       << ", treating it as the end");
             // An unreadable in-point would loop forever without delivering a frame.
             if (looping && nextFrame_ != in) {
                 jumpTo(in);

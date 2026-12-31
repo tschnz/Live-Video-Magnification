@@ -71,6 +71,7 @@ public:
 
     void publishConfig(ProcessorConfig cfg) { config_.publish(std::move(cfg)); }
     StatsSnapshot stats();
+    void logPlayback(const StatsSnapshot& s);
 
     // The processing settings below apply live and are kept when the source changes.
     void setGrayscale(bool enabled);

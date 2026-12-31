@@ -16,8 +16,10 @@
 #include "core/Clock.hpp"
 #include "core/Frame.hpp"
 #include "core/LatestFrameMailbox.hpp"
+#include "core/Log.hpp"
 #include "core/Utf8Path.hpp"
 #include "processing/ChainBuilder.hpp"
+#include "processing/ConfigArgs.hpp"
 
 namespace livim {
 namespace {
@@ -182,6 +184,7 @@ ExportProgress Exporter::progress() const {
 
 void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest request) {
     auto fail = [&](const std::string& msg) {
+        LIVIM_LOG_ERROR("export failed after " << framesDone_.load() << " frames: " << msg);
         {
             std::lock_guard<std::mutex> lg(msgMu_);
             error_ = msg;
@@ -206,6 +209,11 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
             if (source) source->close();
         }
     } finalizer{writer, partialFile, source.get()};
+
+    LIVIM_LOG_INFO("exporting to " << request.outputPath << ": " << configArgs(request.config)
+                   << (request.pipeline == PipelineMode::Gpu ? " --gpu" : "") << " --format "
+                   << extensionFor(request.format) << " --file-fps " << request.fileFps << " --start "
+                   << request.startFrame << " --end " << request.endFrame);
 
     try {
         if (!source->open()) {
@@ -276,6 +284,8 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
                     codecUsed_ = codec;
                     outputPath_ = outPath;
                 }
+                LIVIM_LOG_INFO("writing " << outPath << ": " << outSize << ", " << fileFps << " fps, codec "
+                                          << codec);
                 partialFile = outPath;
             }
             if (canvas.size() != outSize)
@@ -296,6 +306,7 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
             fail("The written file is incomplete. Is the disk full?");
         } else {
             partialFile.clear();
+            LIVIM_LOG_INFO("exported " << framesDone_.load() << " frames");
             phase_.store(ExportPhase::Done, std::memory_order_release);
         }
     } catch (const std::exception& e) {

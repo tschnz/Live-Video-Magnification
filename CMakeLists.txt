@@ -50,8 +50,17 @@ add_custom_command(OUTPUT "${LIVIM_WGSL_HEADER}"
     COMMENT "Embedding WGSL shaders")
 add_custom_target(livim_wgsl_gen DEPENDS "${LIVIM_WGSL_HEADER}")
 
+add_custom_target(livim_build_info
+    COMMAND ${CMAKE_COMMAND} -DVERSION=${PROJECT_VERSION} -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+            -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/generated/build_info.hpp
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BuildInfo.cmake"
+    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated/build_info.hpp"
+    COMMENT "Reading the current commit")
+
 qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/app/main.cpp
+    src/app/Diagnostics.hpp
+    src/app/Diagnostics.cpp
     src/app/HeadlessExport.hpp
     src/app/HeadlessExport.cpp
     src/core/Clock.hpp
@@ -65,6 +74,7 @@ qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/core/FramePool.cpp
     src/core/Instrumentation.hpp
     src/core/Instrumentation.cpp
+    src/core/Log.hpp
     src/core/GpuSupport.hpp
     src/core/GpuSupport.cpp
     src/core/Utf8Path.hpp
@@ -78,6 +88,7 @@ qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/source/CameraSource.hpp
     src/source/CameraSource.cpp
     src/source/CameraEnumerator.hpp
+    src/source/CaptureInfo.hpp
     src/processing/IProcessor.hpp
     src/processing/PreprocessProcessor.hpp
     src/processing/PreprocessProcessor.cpp
@@ -86,6 +97,7 @@ qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/processing/MagnificationProcessor.hpp
     src/processing/MagnificationProcessor.cpp
     src/processing/MagnificationParamsUi.hpp
+    src/processing/ConfigArgs.hpp
     src/processing/wgpu/WgpuMat.hpp
     src/processing/wgpu/WgpuContext.hpp
     src/processing/wgpu/WgpuContext.cpp
@@ -163,7 +175,7 @@ qt_add_executable(livim WIN32 MACOSX_BUNDLE
 )
 
 target_include_directories(livim PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
-add_dependencies(livim livim_wgsl_gen)
+add_dependencies(livim livim_wgsl_gen livim_build_info)
 
 if (WIN32)
     set(LIVIM_CAMERA_SOURCE src/source/CameraEnumerator_Windows.cpp)

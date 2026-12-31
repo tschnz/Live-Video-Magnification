@@ -3,16 +3,23 @@
 #include <algorithm>
 #include <utility>
 
+#include "core/Log.hpp"
+#include "source/CaptureInfo.hpp"
+
 namespace livim {
 
 FileExportFrameSource::FileExportFrameSource(std::string path, int startFrame, int endFrame)
     : path_(std::move(path)), startFrame_(std::max(0, startFrame)), endFrame_(endFrame) {}
 
 bool FileExportFrameSource::open() {
-    if (!cap_.open(path_)) return false;
+    if (!cap_.open(path_)) {
+        LIVIM_LOG_ERROR("cannot open " << path_);
+        return false;
+    }
 
     const double total = cap_.get(cv::CAP_PROP_FRAME_COUNT);
     const int totalFrames = total > 0.0 ? static_cast<int>(total) : -1;
+    LIVIM_LOG_INFO("opened " << path_ << ": " << captureInfo(cap_) << ", " << total << " frames");
 
     int end = endFrame_;
     if (totalFrames > 0) {
@@ -42,7 +49,12 @@ bool FileExportFrameSource::open() {
 
 bool FileExportFrameSource::next(cv::Mat& outBgr) {
     if (endFrame_ >= 0 && startFrame_ + delivered_ >= endFrame_) return false;
-    if (!cap_.read(outBgr)) return false;
+    if (!cap_.read(outBgr)) {
+        if (endFrame_ >= 0)
+            LIVIM_LOG_WARNING("cannot read frame " << startFrame_ + delivered_ << ", the export ends before frame "
+                                                   << endFrame_);
+        return false;
+    }
     ++delivered_;
     return true;
 }

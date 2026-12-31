@@ -5,6 +5,8 @@
 
 #include <QLabel>
 #include <QMouseEvent>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QOpenGLShaderProgram>
 #include <QRubberBand>
 #include <QTimer>
@@ -12,6 +14,7 @@
 
 #include "core/GpuSupport.hpp"
 #include "core/Instrumentation.hpp"
+#include "core/Log.hpp"
 #include "processing/wgpu/WgpuContext.hpp"
 #include "processing/wgpu/WgpuOps.hpp"
 
@@ -98,7 +101,13 @@ DisplayWidget::~DisplayWidget() {
 }
 
 void DisplayWidget::initializeGL() {
-    initializeOpenGLFunctions();
+    const auto glString = [this](GLenum name) {
+        const auto* s = reinterpret_cast<const char*>(context()->functions()->glGetString(name));
+        return s ? s : "unknown";
+    };
+    LIVIM_LOG_INFO("OpenGL " << glString(GL_VERSION) << ", " << glString(GL_RENDERER) << ", "
+                             << glString(GL_VENDOR));
+    if (!initializeOpenGLFunctions()) LIVIM_LOG_ERROR("OpenGL 3.3 is not available");
     glClearColor(0.f, 0.f, 0.f, 1.f);
 
     program_ = new QOpenGLShaderProgram(this);

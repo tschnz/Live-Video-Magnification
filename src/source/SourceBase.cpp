@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <exception>
 #include <thread>
 #include <utility>
 
 #include "core/FramePool.hpp"
 #include "core/IFrameSink.hpp"
 #include "core/Instrumentation.hpp"
+#include "core/Log.hpp"
 
 namespace livim {
 
@@ -19,7 +21,11 @@ SourceBase::~SourceBase() { stop(); }
 void SourceBase::start() {
     if (thread_.joinable()) return;
     thread_ = std::thread([this] {
-        run();
+        try {
+            run();
+        } catch (const std::exception& e) {
+            LIVIM_LOG_ERROR("the source stopped: " << e.what());
+        }
         finished_.store(!stop_.load(std::memory_order_acquire), std::memory_order_release);
     });
 }

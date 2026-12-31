@@ -105,6 +105,7 @@ private:
     QPushButton* exportButton_ = nullptr;
     bool         sourceOpen_ = false;
     bool         cameraLostShown_ = false;
+    int          statsSinceLog_ = 0;
     SourceKind   sourceKind_ = SourceKind::File;
     QString      currentFilePath_;
 

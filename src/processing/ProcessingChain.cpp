@@ -1,11 +1,14 @@
 #include "processing/ProcessingChain.hpp"
 
 #include <chrono>
+#include <string>
 #include <utility>
 
 #include "core/Instrumentation.hpp"
 #include "core/LatestFrameMailbox.hpp"
+#include "core/Log.hpp"
 #include "processing/ChainBuilder.hpp"
+#include "processing/ConfigArgs.hpp"
 
 namespace livim {
 
@@ -36,6 +39,7 @@ void ProcessingChain::stop() {
 
 void ProcessingChain::run() {
     FrameRef in;
+    std::string loggedError; // the same error usually repeats on every frame
     while (!stop_.load(std::memory_order_acquire)) {
         if (!in_->pop(in)) break;
 
@@ -55,7 +59,12 @@ void ProcessingChain::run() {
             pair->processed = cur;
             pair->original = original;
             out_->publish(std::move(pair));
-        } catch (const std::exception&) {
+        } catch (const std::exception& e) {
+            if (loggedError != e.what()) {
+                loggedError = e.what();
+                LIVIM_LOG_ERROR("processing failed on frame " << in->seq << " (" << in->width << 'x' << in->height
+                                << "): " << loggedError << "; settings: " << configArgs(*cfg));
+            }
             // The throw may have left temporal state half updated. Show the unprocessed frame instead.
             if (instr_) instr_->onProcessingError();
             for (auto& p : chain_) p->reset();

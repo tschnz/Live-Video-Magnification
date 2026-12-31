@@ -89,6 +89,19 @@ livim --input face.mp4 --output pulse.mp4 --mode color --low 0.8 --high 1.5 --gp
 This runs without a window or display. It uses the CPU unless you pass `--gpu`. `livim --help` lists all
 options.
 
+## Troubleshooting
+
+LiViM writes a log on every start and keeps the last 10. Attach the newest one to a bug report:
+
+| Platform | Folder                                     |
+| -------- | ------------------------------------------ |
+| Linux    | `~/.local/share/livim/logs`                |
+| Windows  | `%LOCALAPPDATA%\livim\logs`                |
+| macOS    | `~/Library/Application Support/livim/logs` |
+
+The log contains system details, the settings and the paths of opened files. If you start LiViM from a
+terminal, it logs there instead. Headless exports log with `--verbose`.
+
 ## Building from source
 
 You need a C++20 compiler, CMake 3.25 or newer, Ninja, nasm and [vcpkg](https://vcpkg.io) with

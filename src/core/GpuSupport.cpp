@@ -1,12 +1,14 @@
 #include "core/GpuSupport.hpp"
 
+#include "core/Log.hpp"
 #include "processing/wgpu/WgpuContext.hpp"
 
 #include <webgpu/webgpu_cpp.h>
+#include <webgpu/webgpu_cpp_print.h>
 
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -27,8 +29,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 constexpr std::uint64_t kWaitNs = 5'000'000'000;
 
 bool probeFail(const char* stage, std::string_view message = {}) {
-    std::fprintf(stderr, "livim: WebGPU probe failed at %s%s%.*s\n", stage,
-                 message.empty() ? "" : ": ", static_cast<int>(message.size()), message.data());
+    LIVIM_LOG_WARNING("WebGPU probe failed at " << stage << (message.empty() ? "" : ": ") << message);
     return false;
 }
 
@@ -57,6 +58,13 @@ bool probeWebGpu() {
         });
     if (instance.WaitAny(adapterFuture, kWaitNs) != wgpu::WaitStatus::Success || !adapter)
         return probeFail("adapter request", adapterErr);
+
+    wgpu::AdapterInfo info = {};
+    if (adapter.GetInfo(&info) == wgpu::Status::Success)
+        LIVIM_LOG_INFO("GPU " << std::string_view(info.device) << " (" << std::string_view(info.vendor) << ' '
+                              << std::string_view(info.architecture) << "), driver "
+                              << std::string_view(info.description) << ", " << info.backendType << ", "
+                              << info.adapterType);
 
     std::string deviceErr;
     wgpu::DeviceDescriptor ddesc = {};
@@ -166,8 +174,10 @@ bool hasUsableWebGpu() {
     static const bool usable = [] {
         try {
             return probeWebGpu();
+        } catch (const std::exception& e) {
+            return probeFail("an exception", e.what());
         } catch (...) {
-            return false;
+            return probeFail("an unknown exception");
         }
     }();
     return usable;

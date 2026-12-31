@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <string_view>
+
+#include "core/Log.hpp"
 
 namespace livim {
 namespace {
@@ -408,8 +411,9 @@ bool wgpuDownload(WgpuContext& ctx, const WgpuMat& src, cv::Mat& dst) {
     bool mapped = false;
     auto f = staging.MapAsync(wgpu::MapMode::Read, 0, src.byteSize(),
                               wgpu::CallbackMode::WaitAnyOnly,
-                              [&mapped](wgpu::MapAsyncStatus status, wgpu::StringView) {
+                              [&mapped](wgpu::MapAsyncStatus status, wgpu::StringView msg) {
                                   mapped = (status == wgpu::MapAsyncStatus::Success);
+                                  if (!mapped) LIVIM_LOG_ERROR("GPU readback failed: " << std::string_view(msg));
                               });
     if (!ctx.wait(f) || !mapped) return false;
     const void* p = staging.GetConstMappedRange();

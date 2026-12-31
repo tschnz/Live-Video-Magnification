@@ -1,11 +1,11 @@
 #include "processing/wgpu/WgpuContext.hpp"
 
-#include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
 
+#include "core/Log.hpp"
 #include "wgsl_embedded.hpp"
 
 namespace livim {
@@ -89,7 +89,10 @@ bool WgpuContext::initialize() {
     idesc.requiredFeatureCount = 1;
     idesc.requiredFeatures = &kTimedWait;
     instance_ = wgpu::CreateInstance(&idesc);
-    if (!instance_) return false;
+    if (!instance_) {
+        LIVIM_LOG_ERROR("cannot create a WebGPU instance");
+        return false;
+    }
 
     wgpu::RequestAdapterOptions opts = {};
     // On hybrid laptops the default adapter is often the integrated GPU. Keep in sync with GpuSupport.cpp.
@@ -98,20 +101,11 @@ bool WgpuContext::initialize() {
         opts.forceFallbackAdapter = true;
     auto adapterFuture = instance_.RequestAdapter(
         &opts, wgpu::CallbackMode::WaitAnyOnly,
-        [this](wgpu::RequestAdapterStatus status, wgpu::Adapter a, wgpu::StringView) {
+        [this](wgpu::RequestAdapterStatus status, wgpu::Adapter a, wgpu::StringView msg) {
             if (status == wgpu::RequestAdapterStatus::Success) adapter_ = std::move(a);
+            else LIVIM_LOG_ERROR("no GPU adapter: " << std::string_view(msg));
         });
     if (!wait(adapterFuture) || !adapter_) return false;
-
-    {
-        wgpu::AdapterInfo info = {};
-        if (adapter_.GetInfo(&info) == wgpu::Status::Success) {
-            const std::string_view dev(info.device);
-            std::fprintf(stderr, "livim: WebGPU adapter: %.*s (backend %d, type %d)\n",
-                         static_cast<int>(dev.size()), dev.data(),
-                         static_cast<int>(info.backendType), static_cast<int>(info.adapterType));
-        }
-    }
 
     wgpu::DeviceDescriptor ddesc = {};
     // Dawn does no locking without this, and two threads use the device.
@@ -133,23 +127,22 @@ bool WgpuContext::initialize() {
             if (reason == wgpu::DeviceLostReason::Destroyed) return;
             const std::string_view sv(msg);
             self->markBroken(sv);
-            std::fprintf(stderr, "livim: WebGPU device lost: %.*s\n", static_cast<int>(sv.size()),
-                         sv.data());
+            LIVIM_LOG_ERROR("GPU device lost: " << sv);
         },
         this);
     ddesc.SetUncapturedErrorCallback(
         [](const wgpu::Device&, wgpu::ErrorType, wgpu::StringView msg, WgpuContext* self) {
             const std::string_view sv(msg);
             self->markBroken(sv);
-            std::fprintf(stderr, "livim: WebGPU device error: %.*s\n", static_cast<int>(sv.size()),
-                         sv.data());
+            LIVIM_LOG_ERROR("GPU device error: " << sv);
         },
         this);
 
     auto deviceFuture = adapter_.RequestDevice(
         &ddesc, wgpu::CallbackMode::WaitAnyOnly,
-        [this](wgpu::RequestDeviceStatus status, wgpu::Device d, wgpu::StringView) {
+        [this](wgpu::RequestDeviceStatus status, wgpu::Device d, wgpu::StringView msg) {
             if (status == wgpu::RequestDeviceStatus::Success) device_ = std::move(d);
+            else LIVIM_LOG_ERROR("no GPU device: " << std::string_view(msg));
         });
     if (!wait(deviceFuture) || !device_) return false;
     queue_ = device_.GetQueue();
@@ -192,7 +185,10 @@ WgpuMat WgpuContext::createMat(int rows, int cols, int channels, WgpuDepth depth
 }
 
 bool WgpuContext::wait(const wgpu::Future& f, std::uint64_t timeoutNs) {
-    return instance_.WaitAny(f, timeoutNs) == wgpu::WaitStatus::Success;
+    const wgpu::WaitStatus status = instance_.WaitAny(f, timeoutNs);
+    if (status == wgpu::WaitStatus::TimedOut)
+        LIVIM_LOG_ERROR("the GPU did not answer within " << timeoutNs / 1'000'000 << " ms");
+    return status == wgpu::WaitStatus::Success;
 }
 
 bool WgpuContext::drain() {

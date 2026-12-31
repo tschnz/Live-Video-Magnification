@@ -12,6 +12,7 @@
 
 #include "core/Frame.hpp"
 #include "core/GpuSupport.hpp"
+#include "core/Log.hpp"
 #include "processing/MagnificationProcessor.hpp"
 #include "processing/wgpu/WgpuContext.hpp"
 #include "processing/wgpu/WgpuMagnificationProcessor.hpp"
@@ -151,6 +152,7 @@ double benchmarkProcessor(IProcessor* proc, Backend backend, MagnificationMode m
 } // namespace
 
 int main() {
+    logTag.level = cv::utils::logging::LOG_LEVEL_INFO; // names the GPU
     const bool hasWgpu = hasUsableWebGpu() && WgpuContext::instance();
     std::printf("WebGPU available: %s\n\n", hasWgpu ? "yes" : "no (WebGPU column skipped)");
 

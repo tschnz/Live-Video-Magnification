@@ -5,9 +5,13 @@
 #include <thread>
 #include <utility>
 
+#include <opencv2/videoio/registry.hpp>
+
 #include "core/IFrameSink.hpp"
 #include "core/Instrumentation.hpp"
 #include "core/LatestFrameMailbox.hpp"
+#include "core/Log.hpp"
+#include "source/CaptureInfo.hpp"
 
 namespace livim {
 namespace {
@@ -31,7 +35,10 @@ CameraSource::CameraSource(CameraDevice device, FrameQueue* out, FramePool* pool
 
 bool CameraSource::open() {
     const int index = currentIndex(device_);
-    if (index < 0) return false;
+    if (index < 0) {
+        LIVIM_LOG_ERROR("camera \"" << device_.name << "\" is not connected");
+        return false;
+    }
 
     bool opened = false;
     for (const int api : preferredCaptureApis()) {
@@ -39,6 +46,8 @@ bool CameraSource::open() {
             opened = true;
             break;
         }
+        LIVIM_LOG_WARNING("cannot open camera \"" << device_.name << "\" (index " << index << ") with "
+                          << cv::videoio_registry::getBackendName(static_cast<cv::VideoCaptureAPIs>(api)));
     }
     if (!opened) return false;
 
@@ -55,11 +64,15 @@ bool CameraSource::open() {
     const double fps = cap_.get(cv::CAP_PROP_FPS);
     reportedFps_ = (fps > 1.0) ? fps : 30.0;
 
+    LIVIM_LOG_INFO("opened camera \"" << device_.name << "\": " << captureInfo(cap_));
+
     // OpenCV reveals channels and size only with a decoded frame.
     cv::Mat probe;
     if (cap_.read(probe)) {
         setNativeChannels(probe.channels());
         setNativeSize(probe.cols, probe.rows);
+    } else {
+        LIVIM_LOG_WARNING("the camera sent no first frame");
     }
     return true;
 }
@@ -81,7 +94,10 @@ void CameraSource::run() {
             if (stopRequested()) break;
             if (instr_) instr_->onSourceReadError();
             if (!failingSince) failingSince = now();
-            if (now() - *failingSince >= kReadFailureLimit) break;
+            if (now() - *failingSince >= kReadFailureLimit) {
+                LIVIM_LOG_ERROR("camera \"" << device_.name << "\" stopped sending frames");
+                break;
+            }
             std::this_thread::sleep_for(kReadRetryDelay);
             continue;
         }

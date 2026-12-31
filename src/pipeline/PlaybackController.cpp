@@ -5,8 +5,10 @@
 #include <vector>
 
 #include "core/GpuSupport.hpp"
+#include "core/Log.hpp"
 #include "export/RecordingBuffer.hpp"
 #include "processing/ChainBuilder.hpp"
+#include "processing/ConfigArgs.hpp"
 #include "processing/ProcessingChain.hpp"
 #include "processing/magnification/SpatialFilter.hpp"
 #include "source/CameraSource.hpp"
@@ -301,6 +303,7 @@ void PlaybackController::setPipelineMode(PipelineMode mode) {
     if (mode == PipelineMode::Gpu && gpuUnavailableReason()) mode = PipelineMode::Cpu;
     if (mode == pipelineMode_) return;
     pipelineMode_ = mode;
+    LIVIM_LOG_INFO("engine: " << (mode == PipelineMode::Gpu ? "GPU" : "CPU"));
     if (chain_) installProcessors();
 }
 
@@ -383,6 +386,16 @@ StatsSnapshot PlaybackController::stats() {
     instr_.setSourceDrops(queue_.drops());
     instr_.setQueueDepth(queue_.size());
     return instr_.snapshot(isPlaying());
+}
+
+void PlaybackController::logPlayback(const StatsSnapshot& s) {
+    std::lock_guard<std::mutex> lg(mu_);
+    LIVIM_LOG_INFO("playing at " << s.fps << " of " << (playbackFps_ > 0.0 ? playbackFps_ : reportedFps_)
+                   << " fps, latency " << s.latencyMeanMs << " ms (p95 " << s.latencyP95Ms << "), frames: "
+                   << s.captured << " read, " << s.processed << " processed, " << s.displayed << " displayed, "
+                   << s.sourceDrops << " dropped, " << s.procErrors << " failed, " << s.readErrors
+                   << " unreadable; settings: " << configArgs(composeConfig())
+                   << (pipelineMode_ == PipelineMode::Gpu ? " --gpu" : ""));
 }
 
 } // namespace livim

@@ -13,10 +13,10 @@
 #include <thread>
 #include <vector>
 
-#include <opencv2/core/utils/logger.hpp>
 #include <opencv2/videoio.hpp>
 
 #include "core/GpuSupport.hpp"
+#include "core/Log.hpp"
 #include "core/Utf8Path.hpp"
 #include "export/Exporter.hpp"
 #include "export/ExportTypes.hpp"
@@ -92,7 +92,8 @@ void printUsage() {
         "  --overlay             burn in Original/Processed labels (split only)\n"
         "  --format <f>          mp4 | avi | mkv              (default mp4)\n"
         "  --start <frame>       first frame (inclusive)      (default 0)\n"
-        "  --end <frame>         end frame (exclusive)        (default: to end)\n");
+        "  --end <frame>         end frame (exclusive)        (default: to end)\n"
+        "  --verbose             log system details, settings and library messages\n");
 }
 
 std::optional<MagnificationMode> parseMode(const std::string& s) {
@@ -129,7 +130,8 @@ int runHeadlessExport(int argc, char** argv) {
         return 0;
     }
 
-    cv::utils::logging::setLogLevel(cv::utils::logging::LOG_LEVEL_SILENT);
+    const bool verbose = hasFlag(argc, argv, "--verbose");
+    setLogLevels(verbose ? cv::utils::logging::LOG_LEVEL_INFO : cv::utils::logging::LOG_LEVEL_SILENT);
 
     std::vector<std::string> errors;
     auto getStr = [&](const char* name) -> std::optional<std::string> {
@@ -289,6 +291,7 @@ int runHeadlessExport(int argc, char** argv) {
         return 0;
     }
     std::fprintf(stderr, "Export failed: %s\n", p.error.empty() ? "unknown error" : p.error.c_str());
+    if (!verbose) std::fprintf(stderr, "Run it again with --verbose for details.\n");
     return 1;
 }
 

@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QEvent>
 #include <QFileDialog>
 #include <QFont>
@@ -24,9 +25,11 @@
 #include <QString>
 #include <QTimer>
 #include <QToolBar>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include "app/Diagnostics.hpp"
 #include "core/GpuSupport.hpp"
 #include "export/BufferExportFrameSource.hpp"
 #include "export/FileExportFrameSource.hpp"
@@ -51,6 +54,17 @@ namespace livim {
 namespace {
 // Recordings are kept in RAM.
 constexpr std::size_t kRecordingCapBytes = 8ULL * 1024 * 1024 * 1024;
+
+constexpr int kStatsPerLogLine = 40; // one line every 10 s
+
+void showFailure(QWidget* parent, const QString& title, const QString& text) {
+    QMessageBox box(QMessageBox::Warning, title, text, QMessageBox::Ok, parent);
+    QPushButton* openLogs = nullptr;
+    if (!logFilePath().isEmpty()) openLogs = box.addButton("Open log folder", QMessageBox::ActionRole);
+    box.exec();
+    if (openLogs && box.clickedButton() == openLogs)
+        QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(logFilePath()).path()));
+}
 } // namespace
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
@@ -473,9 +487,9 @@ void MainWindow::onOpenFile() {
     if (path.isEmpty()) return;
 
     if (!controller_.openFile(path.toStdString())) {
-        QMessageBox::warning(this, "Open failed",
-                             QString("Could not decode \"%1\". Convert it to H.264 and try again.")
-                                 .arg(QFileInfo(path).fileName()));
+        showFailure(this, "Open failed",
+                    QString("Could not decode \"%1\". Convert it to H.264 and try again.")
+                        .arg(QFileInfo(path).fileName()));
         return;
     }
     currentFilePath_ = path;
@@ -514,8 +528,8 @@ void MainWindow::selectCamera() {
 
     const CameraDevice& camera = dlg.selectedDevice();
     if (!controller_.openCamera(camera)) {
-        QMessageBox::warning(this, "Open failed",
-                             QString("Could not open camera \"%1\".").arg(QString::fromStdString(camera.name)));
+        showFailure(this, "Open failed",
+                    QString("Could not open camera \"%1\".").arg(QString::fromStdString(camera.name)));
         if (!controller_.hasSource()) closeSourceUi();
         return;
     }
@@ -558,6 +572,12 @@ void MainWindow::refreshStats() {
     const bool cameraSource = sourceKind_ == SourceKind::Camera;
     statusStrip_->setStats(s, targetFps, sourceOpen_, cameraSource, advice);
 
+    if (++statsSinceLog_ >= kStatsPerLogLine) {
+        statsSinceLog_ = 0;
+        if (controller_.isPlaying()) controller_.logPlayback(s);
+        limitLogSize();
+    }
+
     // Playback can end without a click.
     updatePlayPauseButton();
     checkDevices();
@@ -593,7 +613,7 @@ void MainWindow::onExport() {
         if (!controller_.beginCameraRecording(recBuf_)) {
             recBuf_.reset();
             setExportUiActive(false);
-            QMessageBox::warning(this, "Export failed", "Camera not found. Reconnect it and try again.");
+            showFailure(this, "Export failed", "Camera not found. Reconnect it and try again.");
             return;
         }
     }
@@ -653,7 +673,7 @@ void MainWindow::onStopRecording() {
     std::deque<cv::Mat> frames = recBuf_->takeFrames();
     if (frames.empty()) {
         finishExport();
-        QMessageBox::warning(this, "Export failed", "The camera sent no frames.");
+        showFailure(this, "Export failed", "The camera sent no frames.");
         return;
     }
     if (exportProgress_) exportProgress_->showProcessingPhase();
@@ -711,7 +731,7 @@ void MainWindow::pollExport() {
         exporter_.join();
         const QString msg = QString::fromStdString(p.error);
         finishExport();
-        QMessageBox::warning(this, "Export failed", msg);
+        showFailure(this, "Export failed", msg);
         break;
     }
     case ExportPhase::Aborted:

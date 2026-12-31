@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <functional>
+#include <string_view>
 
 #include <QApplication>
 #include <QGroupBox>
@@ -14,9 +16,11 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include "app/Diagnostics.hpp"
 #include "app/HeadlessExport.hpp"
 #include "core/GpuSupport.hpp"
 #include "core/Instrumentation.hpp"
+#include "core/Log.hpp"
 #include "processing/MagnificationParamsUi.hpp"
 #include "ui/ExportSettingsDialog.hpp"
 #include "ui/FileControlsView.hpp"
@@ -39,6 +43,12 @@ bool hasArg(int argc, char** argv, const char* flag) {
     for (int i = 1; i < argc; ++i)
         if (QString::fromLocal8Bit(argv[i]) == QString::fromLatin1(flag)) return true;
     return false;
+}
+
+bool isScreenshotRun(int argc, char** argv) {
+    return std::any_of(argv + 1, argv + argc, [](std::string_view arg) {
+        return arg == "--ui-screenshot" || arg.starts_with("--shot-");
+    });
 }
 
 int runScreenshot(QApplication& app, int argc, char** argv, const char* flag,
@@ -75,7 +85,16 @@ QWidget* makeShotHost(int l, int t, int r, int b, Layout*& lay) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (livim::wantsHeadlessExport(argc, argv)) return livim::runHeadlessExport(argc, argv);
+    if (livim::wantsHeadlessExport(argc, argv)) {
+        if (hasArg(argc, argv, "--verbose")) {
+            livim::setLogLevels(cv::utils::logging::LOG_LEVEL_INFO);
+            livim::logSystemInfo();
+        }
+        return livim::runHeadlessExport(argc, argv);
+    }
+
+    // CI starts the screenshot runs and has to see their errors.
+    if (!isScreenshotRun(argc, argv)) livim::startLog();
 
     // Must match the `#version 330 core` shaders in DisplayWidget.
     QSurfaceFormat fmt;
@@ -92,6 +111,7 @@ int main(int argc, char** argv) {
     }
 
     QApplication app(argc, argv);
+    livim::logSystemInfo();
 
     // A theme icon that Qt cannot decode gives a null pixmap behind a non-null QIcon, which crashes Qt's
     // file dialog. The app draws its own icons in ui/Icons.cpp.
