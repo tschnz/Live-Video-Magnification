@@ -127,7 +127,7 @@ usable GPU. `build/gcc/RelWithDebInfo/bench_magnification` compares CPU and GPU 
 
 GNU Affero General Public License v3.0 - see [LICENSE](LICENSE). A separate commercial license is
 available from the maintainer. Third-party components, dynamically linked: Qt 6 (LGPLv3), OpenCV
-(Apache-2.0), FFmpeg (LGPLv2.1+, no GPL components), Dawn (BSD-3-Clause).
+(Apache-2.0), FFmpeg (LGPLv2.1+, no GPL components), dav1d (BSD-2-Clause), Dawn (BSD-3-Clause).
 
 ## Slopclaimer
 
