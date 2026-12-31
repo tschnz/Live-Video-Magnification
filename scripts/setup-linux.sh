@@ -3,23 +3,26 @@
 # Idempotent — safe to re-run.
 #
 # Usage:
-#   scripts/setup-linux.sh [--configure] [--compiler gcc|clang] [--no-install]
+#   scripts/setup-linux.sh [--configure] [--compiler gcc|clang] [--no-install | --packages-only]
 #     --configure         run `cmake --preset <compiler>` at the end
 #     --compiler gcc|clang compiler preset to configure with (default: gcc)
 #     --no-install        skip system-package install
+#     --packages-only     install the system packages and stop
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DO_INSTALL=1
 DO_CONFIGURE=0
+PACKAGES_ONLY=0
 COMPILER=gcc
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --configure)   DO_CONFIGURE=1 ;;
         --no-install)  DO_INSTALL=0 ;;
+        --packages-only) PACKAGES_ONLY=1 ;;
         --compiler)    COMPILER="${2:?--compiler needs gcc|clang}"; shift ;;
-        -h|--help)     sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)     sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)             echo "unknown arg: $1" >&2; exit 2 ;;
     esac
     shift
@@ -100,6 +103,7 @@ ensure_vcpkg() {
 }
 
 [ "$DO_INSTALL" -eq 1 ] && install_system_deps
+[ "$PACKAGES_ONLY" -eq 1 ] && exit 0
 ensure_vcpkg
 
 if [ "$DO_CONFIGURE" -eq 1 ]; then
