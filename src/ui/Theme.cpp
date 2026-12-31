@@ -188,6 +188,7 @@ QLabel#statSlash        { color: @dim; }
 QToolBar#mainToolBar { background: @surface; border: none; border-bottom: 1px solid @line; spacing: 8px; padding: 7px 10px; }
 QToolBar#mainToolBar::separator { background: @line; width: 1px; margin: 5px 6px; }
 QLabel#toolbarCaption { color: @dim; }
+QLabel#emptyViewHint  { color: @dim; }
 
 QSplitter#mainSplitter::handle { background: @line; }
 QSplitter#mainSplitter::handle:hover { background: @accent; }
@@ -323,8 +324,8 @@ void apply(QApplication& app, ColorScheme scheme) {
 
 ColorScheme systemScheme() {
     if (auto* hints = QGuiApplication::styleHints())
-        if (hints->colorScheme() == Qt::ColorScheme::Light) return ColorScheme::Light;
-    return ColorScheme::Dark;
+        if (hints->colorScheme() == Qt::ColorScheme::Dark) return ColorScheme::Dark;
+    return ColorScheme::Light;
 }
 
 ColorScheme appliedScheme() { return g_applied; }

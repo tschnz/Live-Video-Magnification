@@ -55,7 +55,7 @@ QString styleSheet(const ThemePalette& p);
 
 void apply(QApplication& app, ColorScheme scheme);
 
-// Dark if the OS reports no preference.
+// Light if the OS reports no preference.
 ColorScheme systemScheme();
 
 // The app follows the OS until overrideScheme() is called. Nothing is saved.
