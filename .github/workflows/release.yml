@@ -127,7 +127,8 @@ jobs:
         if: runner.os == 'Linux'
         run: ./packaging/make-appimage.sh
 
-      # --ui-screenshot saves a picture of the main window and exits.
+      # --ui-screenshot saves a picture of the main window and exits. It does not write a log, so the app
+      # also starts normally. kill and taskkill fail if it has already exited, grep if the log is empty.
       - name: Start the packaged app (Linux)
         if: runner.os == 'Linux'
         timeout-minutes: 5
@@ -138,6 +139,9 @@ jobs:
           apt-get install -y ./dist/LiViM-*.deb
           xvfb-run -a livim --ui-screenshot deb.bmp
           test -s appimage.bmp && test -s deb.bmp
+          xvfb-run -a livim & sleep 10
+          kill $!
+          grep . ~/.local/share/livim/logs/*.log
 
       - name: Start the packaged app (Windows)
         if: runner.os == 'Windows'
@@ -146,6 +150,11 @@ jobs:
           7z x -y -ounzipped dist/LiViM-*.zip > /dev/null
           unzipped/LiViM-*/livim.exe --ui-screenshot zip.bmp
           test -s zip.bmp
+          # Start-Process passes no output handles, like a double click.
+          powershell -Command 'Start-Process (Resolve-Path unzipped/LiViM-*/livim.exe)'
+          sleep 10
+          taskkill //F //IM livim.exe
+          grep . "$(cygpath "$LOCALAPPDATA")"/livim/logs/*.log
 
       - name: Start the packaged app (macOS)
         if: runner.os == 'macOS'
@@ -155,6 +164,9 @@ jobs:
           hdiutil attach dist/LiViM-*.dmg -nobrowse -mountpoint dmg
           dmg/*.app/Contents/MacOS/livim --ui-screenshot dmg.bmp
           test -s dmg.bmp
+          dmg/*.app/Contents/MacOS/livim & sleep 10
+          kill $!
+          grep . ~/Library/Application\ Support/livim/logs/*.log
 
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
