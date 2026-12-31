@@ -8,13 +8,13 @@
 namespace livim {
 
 FrameRef PreprocessProcessor::process(const FrameRef& in, const ProcessorConfig& cfg) {
-    if (in->image.empty()) return in;
+    if (in->space != MemSpace::Cpu || in->cpu.empty()) return in;
 
     const PreprocessParams& p = cfg.preprocess;
     const int divisor = std::clamp(p.downscale, 1, 8);
     if (!p.roiEnabled && divisor == 1) return in;
 
-    const cv::Mat& src = in->image;
+    const cv::Mat& src = in->cpu;
 
     // ROI is normalized [0,1] against the FULL source frame; clamp inside the frame, keep >= 1px.
     cv::Rect roi(0, 0, src.cols, src.rows);
@@ -44,7 +44,7 @@ FrameRef PreprocessProcessor::process(const FrameRef& in, const ProcessorConfig&
 
     // Update the size fields; the renderer keys on Frame::width/height, not the cv::Mat dims.
     auto out = std::make_shared<Frame>(*in);
-    out->image = outMat;
+    out->cpu = outMat;
     out->width = outMat.cols;
     out->height = outMat.rows;
     return out;

@@ -41,6 +41,7 @@ public:
     explicit DisplayWidget(QWidget* parent = nullptr);
     ~DisplayWidget() override;
 
+    MemSpace preferredInputSpace() const override;
     void bindMailbox(LatestFrameMailbox* mailbox) override { mailbox_ = mailbox; }
 
     void setInstrumentation(Instrumentation* instr) { instr_ = instr; }
@@ -68,6 +69,7 @@ private:
         int w = 0;
         int h = 0;
         int channels = 0;
+        cv::Mat scratch; // readback target for GPU frames
     };
 
     struct Pane {

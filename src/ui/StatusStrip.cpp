@@ -102,7 +102,7 @@ StatusStrip::StatusStrip(QWidget* parent) : QWidget(parent) {
     hint_->setVisible(false);
     row->addWidget(hint_);
 
-    setStats(StatsSnapshot{}, 0.0, false, false);
+    setStats(StatsSnapshot{}, 0.0, false, false, QString());
 }
 
 void StatusStrip::applyState(QWidget* w, Health h) {
@@ -120,7 +120,7 @@ void StatusStrip::setCell(Cell& c, Health h, const QString& value) {
 }
 
 void StatusStrip::setStats(const StatsSnapshot& s, double targetFps, bool hasSource,
-                           bool cameraSource) {
+                           bool cameraSource, const QString& advice) {
     // Paused or just-opened reads as idle, not live.
     const bool live = hasSource && s.fps > 0.05;
 
@@ -146,11 +146,9 @@ void StatusStrip::setStats(const StatsSnapshot& s, double targetFps, bool hasSou
         if (reported_->text() != t) reported_->setText(t);
     }
 
-    static const QString kAdvice =
-        QStringLiteral("Falling behind — shrink the ROI or increase downscale");
     const bool strained = speedH == Health::Bad;
-    if (strained) {
-        if (hint_->text() != kAdvice) hint_->setText(kAdvice);
+    if (strained && !advice.isEmpty()) {
+        if (hint_->text() != advice) hint_->setText(advice);
         hint_->setVisible(true);
     } else {
         hint_->setVisible(false);

@@ -47,9 +47,14 @@ struct ProcessorConfig {
     MagnificationParams magnification;
 };
 
+enum class PipelineMode { Cpu, Gpu };
+
 class IProcessor {
 public:
     virtual ~IProcessor() = default;
+
+    virtual MemSpace inputSpace() const = 0;
+    virtual MemSpace outputSpace() const = 0;
 
     // Runs on the processing thread. Must preserve frame order and metadata (seq/pts/captureTs).
     virtual FrameRef process(const FrameRef& in, const ProcessorConfig& cfg) = 0;

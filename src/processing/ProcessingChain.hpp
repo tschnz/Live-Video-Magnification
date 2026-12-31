@@ -24,7 +24,7 @@ public:
                     AtomicConfig<ProcessorConfig>* config);
     ~ProcessingChain();
 
-    void setProcessors(std::vector<std::unique_ptr<IProcessor>> procs);
+    void setProcessors(std::vector<std::unique_ptr<IProcessor>> procs, MemSpace rendererSpace);
 
     void start();
     void stop();

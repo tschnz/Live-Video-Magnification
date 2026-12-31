@@ -9,8 +9,11 @@
 #include <QRubberBand>
 #include <QTimer>
 
+#include "core/GpuSupport.hpp"
 #include "core/Instrumentation.hpp"
 #include "core/LatestFrameMailbox.hpp"
+#include "processing/wgpu/WgpuContext.hpp"
+#include "processing/wgpu/WgpuOps.hpp"
 
 namespace livim {
 namespace {
@@ -130,27 +133,37 @@ void DisplayWidget::resizeGL(int /*w*/, int /*h*/) {
     // Letterbox viewports are computed per-frame in paintGL from the current frame's aspect.
 }
 
-void DisplayWidget::uploadFrame(const Frame& f, Tex& tex) {
-    const cv::Mat& src = f.image;
+MemSpace DisplayWidget::preferredInputSpace() const {
+    return hasUsableWebGpu() ? MemSpace::Gpu : MemSpace::Cpu;
+}
 
-    const int channels = src.channels();
+void DisplayWidget::uploadFrame(const Frame& f, Tex& tex) {
+    const cv::Mat* src = &f.cpu;
+    if (f.space == MemSpace::Gpu) {
+        WgpuContext* ctx = WgpuContext::instance();
+        if (!ctx || !f.wgpu || f.wgpu->empty() || !wgpuDownload(*ctx, *f.wgpu, tex.scratch))
+            return;
+        src = &tex.scratch;
+    }
+
+    const int channels = src->channels();
     const GLint internalFormat = (channels == 1) ? GL_R8 : GL_RGB8;
     const GLenum pixelFormat = (channels == 1) ? GL_RED : GL_RGB;
 
     glBindTexture(GL_TEXTURE_2D, tex.id);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     // Handle a non-contiguous cv::Mat (row padding) via row length in pixels.
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, static_cast<GLint>(src.step / src.elemSize()));
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, static_cast<GLint>(src->step / src->elemSize()));
 
     if (f.width != tex.w || f.height != tex.h || channels != tex.channels) {
         glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, f.width, f.height, 0, pixelFormat,
-                     GL_UNSIGNED_BYTE, src.data);
+                     GL_UNSIGNED_BYTE, src->data);
         tex.w = f.width;
         tex.h = f.height;
         tex.channels = channels;
     } else {
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, f.width, f.height, pixelFormat, GL_UNSIGNED_BYTE,
-                        src.data);
+                        src->data);
     }
 
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
@@ -218,7 +231,10 @@ void DisplayWidget::paintGL() {
     glViewport(0, 0, fbW, fbH);
     glClear(GL_COLOR_BUFFER_BIT);
 
-    const auto presentable = [](const FrameRef& f) { return f && !f->image.empty(); };
+    const auto presentable = [](const FrameRef& f) {
+        return f && ((f->space == MemSpace::Cpu && !f->cpu.empty()) ||
+                     (f->space == MemSpace::Gpu && f->wgpu && !f->wgpu->empty()));
+    };
 
     const DisplayFrameRef df = mailbox_ ? mailbox_->latest() : nullptr;
     if (df && presentable(df->processed)) {

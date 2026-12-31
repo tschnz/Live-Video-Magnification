@@ -9,6 +9,10 @@
 
 namespace livim {
 
+struct WgpuMat;
+
+enum class MemSpace { Cpu, Gpu };
+
 enum class PixelFormat { BGR8, Gray8 };
 
 // Frames come from FramePool and are recycled when the last reference drops, so
@@ -20,8 +24,11 @@ struct Frame {
     int           width = 0;
     int           height = 0;
     PixelFormat   format = PixelFormat::BGR8;
+    MemSpace      space = MemSpace::Cpu;
 
-    cv::Mat image;
+    // Only the payload that matches `space` is set.
+    cv::Mat                  cpu;
+    std::shared_ptr<WgpuMat> wgpu;
 };
 
 // Consumers see frames as immutable. Producers fill a MutableFrameRef, then publish it

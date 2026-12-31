@@ -17,6 +17,7 @@ enum class ExportFormat { Mp4H264, AviMjpg, MkvFfv1 };
 // [startFrame, endFrame) trims a file's range (a camera buffer ignores it).
 struct ExportRequest {
     ProcessorConfig config;
+    PipelineMode    pipeline = PipelineMode::Cpu;
     double          fileFps = 0.0;     // output file cadence (0 -> follow the Capture FPS)
     SplitMode       split = SplitMode::None;
     bool            textOverlay = false; // burn "Original"/"Processed" labels (split modes only)

@@ -37,6 +37,7 @@ public:
     void setRoiSelecting(bool selecting);
 
 signals:
+    void pipelineModeChanged(PipelineMode mode);
     void grayscaleToggled(bool enabled);
     void magnificationChanged(MagnificationParams params);
     void downscaleChanged(int divisor); // 1 / 2 / 4 / 8
@@ -49,6 +50,7 @@ protected:
 private:
     void refreshIcons();
 
+    SegmentedControl* pipelineSeg_ = nullptr;
     ToggleSwitch*     grayscaleSwitch_ = nullptr;
     SegmentedControl* resolutionSeg_ = nullptr;
     QPushButton*      roiSelectButton_ = nullptr;

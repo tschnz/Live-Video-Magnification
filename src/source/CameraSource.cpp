@@ -50,7 +50,7 @@ void CameraSource::run() {
         MutableFrameRef frame = acquireFrame();
         if (!frame) break; // pool stopped
 
-        if (!cap_.read(frame->image)) {
+        if (!cap_.read(frame->cpu)) {
             if (stopRequested()) break;
             if (instr_) instr_->onSourceReadError();
             continue; // assume a transient read failure and try again
@@ -58,11 +58,12 @@ void CameraSource::run() {
 
         frame->seq = seq_++;
         frame->captureTs = now();
-        frame->width = frame->image.cols;
-        frame->height = frame->image.rows;
-        const int channels = frame->image.channels();
+        frame->width = frame->cpu.cols;
+        frame->height = frame->cpu.rows;
+        const int channels = frame->cpu.channels();
         frame->format = (channels == 1) ? PixelFormat::Gray8 : PixelFormat::BGR8;
         setNativeChannels(channels);
+        frame->space = MemSpace::Cpu;
         // No source PTS for a live feed; use the capture instant.
         frame->ptsUs = std::chrono::duration_cast<std::chrono::microseconds>(
                            frame->captureTs.time_since_epoch())
@@ -71,7 +72,7 @@ void CameraSource::run() {
         if (instr_) instr_->onCaptured();
 
         if (const auto target = recordTarget()) {
-            if (target->sink) target->sink->append(frame->image);
+            if (target->sink) target->sink->append(frame->cpu);
             if (target->preview) {
                 auto df = std::make_shared<DisplayFrame>();
                 df->processed = frame; // same raw frame in both panes while recording

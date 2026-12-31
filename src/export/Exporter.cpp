@@ -23,7 +23,7 @@ namespace {
 
 // A frame's pixels as 3-channel BGR8 (grayscale expanded).
 cv::Mat toBgr(const FrameRef& f) {
-    const cv::Mat& m = f->image;
+    const cv::Mat& m = f->cpu;
     if (m.empty()) return cv::Mat();
     if (m.channels() == 1) {
         cv::Mat bgr;
@@ -201,7 +201,8 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
 
         // Same factory the live pipeline uses, built once and fed in order so the stateful
         // temporal filters stay correct.
-        std::vector<std::unique_ptr<IProcessor>> chain = buildProcessors();
+        std::vector<std::unique_ptr<IProcessor>> chain =
+            insertSpaceBoundaries(buildProcessors(request.pipeline), MemSpace::Cpu);
 
         ProcessorConfig cfg = request.config;     // by value -> fixed output size for the whole file
         cfg.magnification.framerate = captureFps;
@@ -223,9 +224,10 @@ void Exporter::run(std::unique_ptr<IExportFrameSource> source, ExportRequest req
             in->width = raw.cols;
             in->height = raw.rows;
             in->format = raw.channels() == 1 ? PixelFormat::Gray8 : PixelFormat::BGR8;
+            in->space = MemSpace::Cpu;
             // With a preview the display reads this frame asynchronously, so it must own its pixels
             // (the next next() decodes into `raw` in place); the encode-only path can alias.
-            in->image = preview_ ? raw.clone() : raw;
+            in->cpu = preview_ ? raw.clone() : raw;
 
             FrameRef original;
             const FrameRef cur = runChainOnce(chain, in, cfg, original);

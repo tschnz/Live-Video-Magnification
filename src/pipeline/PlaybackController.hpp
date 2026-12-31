@@ -72,6 +72,9 @@ public:
     void setGrayscale(bool enabled);
     bool grayscaleEnabled();
 
+    void setPipelineMode(PipelineMode mode);
+    PipelineMode pipelineMode();
+
     // Channels the active source produces (1 = already grayscale, 3 = BGR); 0 if no frame yet.
     int sourceChannels();
 
@@ -146,6 +149,7 @@ private:
     // Remembered preferences: re-applied on every source build and mirrored into config_.
     bool loop_ = false;
     bool cameraSource_ = false; // true => camera (queue uses Drop); false => file (Block/lossless)
+    PipelineMode pipelineMode_ = PipelineMode::Cpu;
     bool grayscale_ = false;
     PreprocessParams preprocess_;
     MagnificationParams magParams_;

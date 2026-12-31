@@ -13,7 +13,11 @@ namespace livim {
 
 // Build the ordered processor list. Preprocess is always first; its output is the
 // pre-magnification "original" tap (see runChainOnce).
-std::vector<std::unique_ptr<IProcessor>> buildProcessors();
+std::vector<std::unique_ptr<IProcessor>> buildProcessors(PipelineMode mode);
+
+// Insert upload/download stages wherever the memory space changes, ending in rendererSpace.
+std::vector<std::unique_ptr<IProcessor>> insertSpaceBoundaries(
+    std::vector<std::unique_ptr<IProcessor>> procs, MemSpace rendererSpace);
 
 // Run one frame through `chain` and return the final frame. `original` is set to the FIRST stage's
 // output (the pre-magnification tap); if the chain is empty, `original` == `in`.

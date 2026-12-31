@@ -96,7 +96,7 @@ void FileSource::run() {
         MutableFrameRef frame = acquireFrame();
         if (!frame) break; // pool stopped
 
-        if (!cap_.read(frame->image)) {
+        if (!cap_.read(frame->cpu)) {
             if (loop_.load(std::memory_order_acquire) && !isPaused) {
                 pos_ = inFrame_.load(std::memory_order_acquire);
                 cap_.set(cv::CAP_PROP_POS_FRAMES, static_cast<double>(pos_));
@@ -119,11 +119,12 @@ void FileSource::run() {
 
         frame->seq = seq_++;
         frame->captureTs = now();
-        frame->width = frame->image.cols;
-        frame->height = frame->image.rows;
-        const int channels = frame->image.channels();
+        frame->width = frame->cpu.cols;
+        frame->height = frame->cpu.rows;
+        const int channels = frame->cpu.channels();
         frame->format = (channels == 1) ? PixelFormat::Gray8 : PixelFormat::BGR8;
         setNativeChannels(channels);
+        frame->space = MemSpace::Cpu;
         frame->ptsUs = static_cast<std::int64_t>(static_cast<double>(emitted) * frameIntervalUs_);
         currentFrame_.store(emitted, std::memory_order_release);
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/Frame.hpp"
+
 namespace livim {
 
 class LatestFrameMailbox;
@@ -10,6 +12,8 @@ class LatestFrameMailbox;
 class IVideoRenderer {
 public:
     virtual ~IVideoRenderer() = default;
+
+    virtual MemSpace preferredInputSpace() const = 0;
 
     virtual void bindMailbox(LatestFrameMailbox* mailbox) = 0;
 };

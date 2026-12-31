@@ -103,6 +103,18 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install nasm ninja pkg-config autoconf autoconf-archive automake libtool
 
+      # Dawn's shader compiler needs C++20 features that AppleClang gained in Xcode 16.
+      - name: Select Xcode 16
+        if: runner.os == 'macOS'
+        run: |
+          xcode=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
+          if [ -z "$xcode" ]; then
+            echo "::error::No stable Xcode 16 on this image; available:"; ls /Applications | grep -i xcode
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version && clang++ --version
+
       - name: Set up MSVC toolchain (Windows)
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1           # puts cl on PATH for the Ninja build

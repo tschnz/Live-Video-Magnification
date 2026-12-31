@@ -25,6 +25,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include "core/GpuSupport.hpp"
 #include "export/BufferExportFrameSource.hpp"
 #include "export/FileExportFrameSource.hpp"
 #include "export/RecordingBuffer.hpp"
@@ -227,6 +228,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         connect(v, &SourceControlsView::stopRequested, this, &MainWindow::onStop);
     }
 
+    connect(processingPanel_, &ProcessingPanel::pipelineModeChanged, this,
+            [this](PipelineMode mode) { controller_.setPipelineMode(mode); });
     connect(processingPanel_, &ProcessingPanel::grayscaleToggled, this,
             [this](bool on) { controller_.setGrayscale(on); });
     connect(processingPanel_, &ProcessingPanel::magnificationChanged, this,
@@ -327,6 +330,20 @@ void MainWindow::syncFpsControls() {
         controller_.setPlaybackFps(kDefaultPlaybackFps);
         timeline_->setFps(kDefaultPlaybackFps);
     }
+}
+
+void MainWindow::showDemoFileChrome() {
+    controlsStack_->setCurrentWidget(fileControls_);
+    timeline_->setVisible(true);
+    timeline_->setFps(30.0);
+    timeline_->setFrameCount(300);
+    timeline_->setInOut(0, -1);
+    timeline_->setPlayheadFrame(90);
+    loopControls_->setVisible(true);
+    statusStrip_->setPlaybackFps(30.0);
+    StatsSnapshot demo;
+    demo.fps = 30.0;
+    statusStrip_->setStats(demo, 30.0, true, false, QString());
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
@@ -493,8 +510,13 @@ void MainWindow::refreshStats() {
     // For a file the strip compares the achieved rate against this target; a camera ignores it and
     // colours FPS by dropped-frame share.
     const double targetFps = controller_.playbackFps();
+    const bool gpuWouldHelp =
+        controller_.pipelineMode() == PipelineMode::Cpu && !gpuUnavailableReason();
+    const QString advice =
+        gpuWouldHelp ? QStringLiteral("Falling behind: switch the engine to GPU or shrink the ROI")
+                     : QStringLiteral("Falling behind: shrink the ROI or lower the resolution");
     const bool cameraSource = sourceKind_ == SourceKind::Camera;
-    statusStrip_->setStats(s, targetFps, sourceOpen_, cameraSource);
+    statusStrip_->setStats(s, targetFps, sourceOpen_, cameraSource, advice);
 
     // Reflect state changes that happen without a click (e.g. a file reaching its end).
     updatePlayPauseButton();
@@ -506,6 +528,7 @@ void MainWindow::onExport() {
     const bool isCamera = sourceKind_ == SourceKind::Camera;
     ExportSettingsDialog::Seed seed;
     seed.magnification = controller_.magnification(); // framerate = current Capture FPS
+    seed.pipeline = controller_.pipelineMode();
     seed.grayscale = controller_.grayscaleEnabled();
     seed.grayscaleAvailable = controller_.sourceChannels() != 1;
     seed.preprocess = controller_.preprocess();

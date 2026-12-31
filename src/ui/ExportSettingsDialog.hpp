@@ -24,6 +24,7 @@ class ExportSettingsDialog : public QDialog {
 public:
     struct Seed {
         MagnificationParams magnification;     // includes the Capture FPS as framerate
+        PipelineMode        pipeline = PipelineMode::Cpu;
         bool                grayscale = false;
         bool                grayscaleAvailable = true;
         PreprocessParams    preprocess;
@@ -50,6 +51,7 @@ private:
     ExportRequest request_;
 
     MagnificationControls* magControls_ = nullptr;
+    SegmentedControl* pipelineSeg_ = nullptr;
     ToggleSwitch*     grayscaleSwitch_ = nullptr;
     ToggleSwitch*     useRoiSwitch_ = nullptr;   // off = export the full frame
     SegmentedControl* resolutionSeg_ = nullptr;

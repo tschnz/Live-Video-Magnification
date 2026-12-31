@@ -20,6 +20,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc videoio)
+find_package(Dawn CONFIG REQUIRED)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets OpenGL OpenGLWidgets)
 if (UNIX AND NOT APPLE)
     find_package(Qt6 REQUIRED COMPONENTS WaylandClient)
@@ -39,6 +40,17 @@ if (LIVIM_WARNINGS_AS_ERRORS)
     target_compile_options(livim_warnings INTERFACE $<IF:$<BOOL:${MSVC}>,/WX,-Werror>)
 endif()
 
+# The WGSL shaders are compiled into the binary as string literals.
+set(LIVIM_WGSL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/processing/wgpu/shaders")
+file(GLOB LIVIM_WGSL_SOURCES CONFIGURE_DEPENDS "${LIVIM_WGSL_DIR}/*.wgsl")
+set(LIVIM_WGSL_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/wgsl_embedded.hpp")
+add_custom_command(OUTPUT "${LIVIM_WGSL_HEADER}"
+    COMMAND ${CMAKE_COMMAND} -DSHADER_DIR=${LIVIM_WGSL_DIR} -DOUTPUT=${LIVIM_WGSL_HEADER}
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedWgsl.cmake"
+    DEPENDS ${LIVIM_WGSL_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedWgsl.cmake"
+    COMMENT "Embedding WGSL shaders")
+add_custom_target(livim_wgsl_gen DEPENDS "${LIVIM_WGSL_HEADER}")
+
 qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/app/main.cpp
     src/core/Clock.hpp
@@ -52,6 +64,8 @@ qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/core/FramePool.cpp
     src/core/Instrumentation.hpp
     src/core/Instrumentation.cpp
+    src/core/GpuSupport.hpp
+    src/core/GpuSupport.cpp
     src/core/IFrameSink.hpp
     src/core/IVideoRenderer.hpp
     src/source/ISource.hpp
@@ -70,6 +84,19 @@ qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/processing/MagnificationProcessor.hpp
     src/processing/MagnificationProcessor.cpp
     src/processing/MagnificationParamsUi.hpp
+    src/processing/wgpu/WgpuMat.hpp
+    src/processing/wgpu/WgpuContext.hpp
+    src/processing/wgpu/WgpuContext.cpp
+    src/processing/wgpu/WgpuOps.hpp
+    src/processing/wgpu/WgpuOps.cpp
+    src/processing/wgpu/WgpuMagnifyCore.hpp
+    src/processing/wgpu/WgpuMagnifyCore.cpp
+    src/processing/wgpu/WgpuMagnificationProcessor.hpp
+    src/processing/wgpu/WgpuMagnificationProcessor.cpp
+    src/processing/wgpu/WgpuUploadStage.hpp
+    src/processing/wgpu/WgpuUploadStage.cpp
+    src/processing/wgpu/WgpuDownloadStage.hpp
+    src/processing/wgpu/WgpuDownloadStage.cpp
     src/processing/magnification/ComplexMat.hpp
     src/processing/magnification/MagnifyCore.hpp
     src/processing/magnification/SpatialFilter.hpp
@@ -133,7 +160,8 @@ qt_add_executable(livim WIN32 MACOSX_BUNDLE
     src/ui/MainWindow.cpp
 )
 
-target_include_directories(livim PRIVATE src)
+target_include_directories(livim PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
+add_dependencies(livim livim_wgsl_gen)
 
 # Camera backend: exactly one platform implementation.
 if (WIN32)
@@ -148,6 +176,7 @@ endif ()
 target_link_libraries(livim PRIVATE
     livim_warnings
     opencv_core opencv_imgproc opencv_videoio
+    dawn::webgpu_dawn
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets
 )
 
@@ -157,6 +186,29 @@ elseif (APPLE)
     target_link_libraries(livim PRIVATE
         "-framework AVFoundation" "-framework Foundation"
         "-framework CoreMedia"    "-framework CoreVideo")
+endif()
+
+# Dawn loads the D3D shader compilers at run time, and only from its own directory. They are not
+# imports, so neither vcpkg nor GET_RUNTIME_DEPENDENCIES finds them; without them there is no GPU engine.
+if (WIN32)
+    find_file(LIVIM_D3DCOMPILER_DLL d3dcompiler_47.dll
+        PATHS "$ENV{WindowsSdkVerBinPath}x64"
+              "$ENV{WindowsSdkDir}Redist/D3D/x64"
+              "$ENV{ProgramFiles\(x86\)}/Windows Kits/10/Redist/D3D/x64"
+        NO_DEFAULT_PATH)
+    set(LIVIM_DAWN_RUNTIME_DLLS
+        "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/dxcompiler.dll"
+        "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/dxil.dll")
+    if (LIVIM_D3DCOMPILER_DLL)
+        list(APPEND LIVIM_DAWN_RUNTIME_DLLS "${LIVIM_D3DCOMPILER_DLL}")
+    else()
+        message(WARNING "d3dcompiler_47.dll not found in the Windows SDK: the GPU engine will be unavailable.")
+    endif()
+    add_custom_target(livim_copy_dawn_dlls
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${LIVIM_DAWN_RUNTIME_DLLS} "${CMAKE_BINARY_DIR}/$<CONFIG>/"
+        COMMENT "Copying the D3D shader compilers next to the binaries")
+    add_dependencies(livim livim_copy_dawn_dlls)
 endif()
 
 # macOS bundle: Info.plist carries NSCameraUsageDescription (required for camera access).
@@ -293,6 +345,7 @@ if (WIN32)
     include(InstallRequiredSystemLibraries)
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/qt.conf.win" "[Paths]\nPlugins = .\n")
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/qt.conf.win" DESTINATION . RENAME qt.conf)
+    install(FILES ${LIVIM_DAWN_RUNTIME_DLLS} DESTINATION .)
     install(CODE "
         if(POLICY CMP0207)
             cmake_policy(SET CMP0207 NEW)

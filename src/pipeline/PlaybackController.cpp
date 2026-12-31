@@ -4,6 +4,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/GpuSupport.hpp"
 #include "export/RecordingBuffer.hpp"
 #include "processing/ChainBuilder.hpp"
 #include "processing/ProcessingChain.hpp"
@@ -15,7 +16,9 @@
 namespace livim {
 
 PlaybackController::PlaybackController()
-    : pool_(kPoolCapacity), queue_(kQueueCapacity) {}
+    : pool_(kPoolCapacity), queue_(kQueueCapacity) {
+    if (!gpuUnavailableReason()) pipelineMode_ = PipelineMode::Gpu;
+}
 
 PlaybackController::~PlaybackController() {
     teardownThreads();
@@ -78,11 +81,17 @@ bool PlaybackController::buildAndStart() {
     std::unique_ptr<ISource> source = factory_();
     if (!source->open()) return false;
 
+    const MemSpace rendererSpace =
+        (pipelineMode_ == PipelineMode::Gpu && renderer_ &&
+         renderer_->preferredInputSpace() == MemSpace::Gpu)
+            ? MemSpace::Gpu
+            : MemSpace::Cpu;
+
     // Same processor list the Exporter uses, so live preview and export can never diverge.
-    std::vector<std::unique_ptr<IProcessor>> procs = buildProcessors();
+    std::vector<std::unique_ptr<IProcessor>> procs = buildProcessors(pipelineMode_);
 
     chain_ = std::make_unique<ProcessingChain>(&queue_, &mailbox_, &instr_, &config_);
-    chain_->setProcessors(std::move(procs));
+    chain_->setProcessors(std::move(procs), rendererSpace);
 
     source_ = std::move(source);
     source_->setLoop(loop_);
@@ -260,6 +269,38 @@ void PlaybackController::endCameraRecording() {
     }
     state_ = State::Paused;
     recordBuf_.reset(); // the caller still holds its own reference for takeFrames()
+}
+
+void PlaybackController::setPipelineMode(PipelineMode mode) {
+    std::lock_guard<std::mutex> lg(mu_);
+    if (mode == PipelineMode::Gpu && gpuUnavailableReason()) mode = PipelineMode::Cpu;
+    if (mode == pipelineMode_) return;
+    pipelineMode_ = mode;
+    if (!factory_) return;
+
+    const bool wasPlaying =
+        state_ == State::Playing && source_ && !source_->finished() && !source_->atEnd();
+    const bool wasSeekable = source_ && source_->seekable();
+    const std::int64_t pos = source_ ? source_->currentFrame() : 0;
+
+    teardownThreads();
+    if (!buildAndStart()) {
+        factory_ = nullptr;
+        state_ = State::Idle;
+        return;
+    }
+    if (wasSeekable && pos > 0) source_->seekFrame(pos);
+    if (wasPlaying) {
+        source_->play();
+        state_ = State::Playing;
+    } else {
+        state_ = State::Stopped;
+    }
+}
+
+PipelineMode PlaybackController::pipelineMode() {
+    std::lock_guard<std::mutex> lg(mu_);
+    return pipelineMode_;
 }
 
 int PlaybackController::sourceChannels() {

@@ -15,8 +15,9 @@ ProcessingChain::ProcessingChain(FrameQueue* in, LatestFrameMailbox* out, Instru
 
 ProcessingChain::~ProcessingChain() { stop(); }
 
-void ProcessingChain::setProcessors(std::vector<std::unique_ptr<IProcessor>> procs) {
-    chain_ = std::move(procs);
+void ProcessingChain::setProcessors(std::vector<std::unique_ptr<IProcessor>> procs,
+                                    MemSpace rendererSpace) {
+    chain_ = insertSpaceBoundaries(std::move(procs), rendererSpace);
 }
 
 void ProcessingChain::start() {

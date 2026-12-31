@@ -19,8 +19,9 @@ public:
     explicit StatusStrip(QWidget* parent = nullptr);
 
     // targetFps is the cadence a file is paced to; a camera ignores it and is coloured by its
-    // dropped-frame share instead.
-    void setStats(const StatsSnapshot& s, double targetFps, bool hasSource, bool cameraSource);
+    // dropped-frame share instead. `advice` is shown when processing falls behind.
+    void setStats(const StatsSnapshot& s, double targetFps, bool hasSource, bool cameraSource,
+                  const QString& advice);
 
     // Silent: does not emit playbackFpsChanged. No-op for a non-positive rate.
     void setPlaybackFps(double fps);

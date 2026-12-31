@@ -8,6 +8,9 @@ namespace livim {
 // downscale. Identity when there is no ROI and downscale == 1.
 class PreprocessProcessor : public IProcessor {
 public:
+    MemSpace inputSpace() const override { return MemSpace::Cpu; }
+    MemSpace outputSpace() const override { return MemSpace::Cpu; }
+
     FrameRef process(const FrameRef& in, const ProcessorConfig& cfg) override;
 };
 

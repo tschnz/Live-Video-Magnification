@@ -20,6 +20,7 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include "core/GpuSupport.hpp"
 #include "ui/MagnificationControls.hpp"
 #include "ui/SegmentedControl.hpp"
 #include "ui/Theme.hpp" // metrics
@@ -84,6 +85,20 @@ ExportSettingsDialog::ExportSettingsDialog(const Seed& seed, QWidget* parent)
     overlaySwitch_ = new ToggleSwitch(this);
     overlaySwitch_->setToolTip("Burn \"Original\" / \"Processed\" captions into the split output.");
     layout->addWidget(labeledRow("Burn in labels", overlaySwitch_, this));
+
+    pipelineSeg_ = new SegmentedControl(this);
+    pipelineSeg_->addSegment("CPU");
+    pipelineSeg_->addSegment("GPU");
+    if (const char* why = gpuUnavailableReason()) {
+        pipelineSeg_->setCurrentIndex(0);
+        pipelineSeg_->setEnabled(false);
+        pipelineSeg_->setToolTip(
+            QString("GPU unavailable: %1.").arg(why));
+    } else {
+        pipelineSeg_->setCurrentIndex(seed.pipeline == PipelineMode::Gpu ? 1 : 0);
+        pipelineSeg_->setToolTip("Render the export on the CPU or the GPU.");
+    }
+    layout->addWidget(labeledRow("Engine", pipelineSeg_, this));
 
     resolutionSeg_ = new SegmentedControl(this);
     // Segment order must match kDivisors below.
@@ -250,6 +265,7 @@ void ExportSettingsDialog::accept() {
     }
 
     ExportRequest r;
+    r.pipeline = pipelineSeg_->currentIndex() == 1 ? PipelineMode::Gpu : PipelineMode::Cpu;
     r.config.grayscale = grayscaleSwitch_->isChecked();
     r.config.preprocess = seed_.preprocess; // inherits the ROI rect; the fields below override
     r.config.preprocess.roiEnabled = useRoiSwitch_->isChecked();

@@ -13,6 +13,7 @@
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
+#include "core/GpuSupport.hpp"
 #include "ui/Icons.hpp"
 #include "ui/MagnificationControls.hpp"
 #include "ui/SegmentedControl.hpp"
@@ -44,6 +45,21 @@ ProcessingPanel::ProcessingPanel(QWidget* parent) : QWidget(parent) {
     titleFont.setPointSizeF(titleFont.pointSizeF() + 1.0);
     title->setFont(titleFont);
     layout->addWidget(title);
+
+    layout->addWidget(fieldLabel("Engine", this));
+    pipelineSeg_ = new SegmentedControl(this);
+    pipelineSeg_->addSegment("CPU");
+    pipelineSeg_->addSegment("GPU");
+    if (const char* why = gpuUnavailableReason()) {
+        pipelineSeg_->setCurrentIndex(0);
+        pipelineSeg_->setEnabled(false);
+        pipelineSeg_->setToolTip(
+            QString("GPU unavailable: %1.").arg(why));
+    } else {
+        pipelineSeg_->setCurrentIndex(1);
+        pipelineSeg_->setToolTip("Run the magnification on the CPU or the GPU.");
+    }
+    layout->addWidget(pipelineSeg_);
 
     layout->addWidget(fieldLabel("Resolution", this));
     resolutionSeg_ = new SegmentedControl(this);
@@ -99,6 +115,9 @@ ProcessingPanel::ProcessingPanel(QWidget* parent) : QWidget(parent) {
 
     refreshIcons();
 
+    connect(pipelineSeg_, &SegmentedControl::currentIndexChanged, this, [this](int index) {
+        emit pipelineModeChanged(index == 1 ? PipelineMode::Gpu : PipelineMode::Cpu);
+    });
     connect(grayscaleSwitch_, &ToggleSwitch::toggled, this, &ProcessingPanel::grayscaleToggled);
     connect(grayscaleSwitch_, &ToggleSwitch::toggled, magControls_, &MagnificationControls::setGrayscale);
     connect(resolutionSeg_, &SegmentedControl::currentIndexChanged, this, [this](int index) {
