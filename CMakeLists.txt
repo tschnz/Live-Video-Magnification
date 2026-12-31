@@ -298,7 +298,7 @@ if (WIN32)
 endif()
 
 foreach(_test
-        chain_boundaries complexmat core_primitives export_formats gpu_probe
+        chain_boundaries complexmat core_primitives export_formats gpu_failure gpu_probe
         magnification_equivalence magnification_gain magnification_params playback_lossless
         spatial_filter status_health temporal_filter wgpu_ops)
     add_executable(test_${_test} tests/test_${_test}.cpp)

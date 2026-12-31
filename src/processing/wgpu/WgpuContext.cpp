@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
 
@@ -44,18 +45,42 @@ constexpr KernelSource kKernels[] = {
 static_assert(sizeof(kKernels) / sizeof(kKernels[0]) == static_cast<int>(WgpuKernel::kCount_),
               "kernel table out of sync with the WgpuKernel enum");
 
+std::atomic<bool> g_failed{false};
+
 } // namespace
 
 WgpuContext* WgpuContext::instance() {
     static WgpuContext* ctx = []() -> WgpuContext* {
         auto* c = new WgpuContext();
         if (!c->initialize()) {
+            g_failed = true;
             delete c;
             return nullptr;
         }
         return c;
     }();
     return ctx;
+}
+
+WgpuContext& WgpuContext::require() {
+    WgpuContext* ctx = instance();
+    if (!ctx) throw std::runtime_error("no GPU device");
+    if (ctx->broken()) {
+        const std::string error = ctx->lastError();
+        throw std::runtime_error("GPU device error: " + error.substr(0, error.find('\n')));
+    }
+    return *ctx;
+}
+
+bool WgpuContext::failed() { return g_failed; }
+
+void WgpuContext::markBroken(std::string_view message) {
+    {
+        std::lock_guard<std::mutex> lock(errMutex_);
+        if (lastError_.empty()) lastError_.assign(message);
+    }
+    broken_ = true;
+    g_failed = true;
 }
 
 bool WgpuContext::initialize() {
@@ -107,24 +132,16 @@ bool WgpuContext::initialize() {
         [](const wgpu::Device&, wgpu::DeviceLostReason reason, wgpu::StringView msg,
            WgpuContext* self) {
             if (reason == wgpu::DeviceLostReason::Destroyed) return;
-            self->broken_ = true;
             const std::string_view sv(msg);
-            {
-                std::lock_guard<std::mutex> lock(self->errMutex_);
-                self->lastError_.assign(sv);
-            }
+            self->markBroken(sv);
             std::fprintf(stderr, "livim: WebGPU device lost: %.*s\n", static_cast<int>(sv.size()),
                          sv.data());
         },
         this);
     ddesc.SetUncapturedErrorCallback(
         [](const wgpu::Device&, wgpu::ErrorType, wgpu::StringView msg, WgpuContext* self) {
-            self->broken_ = true;
             const std::string_view sv(msg);
-            {
-                std::lock_guard<std::mutex> lock(self->errMutex_);
-                if (self->lastError_.empty()) self->lastError_.assign(sv);
-            }
+            self->markBroken(sv);
             std::fprintf(stderr, "livim: WebGPU device error: %.*s\n", static_cast<int>(sv.size()),
                          sv.data());
         },

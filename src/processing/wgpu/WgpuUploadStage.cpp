@@ -8,17 +8,14 @@
 namespace livim {
 
 FrameRef WgpuUploadStage::process(const FrameRef& in, const ProcessorConfig&) {
-    if (in->space == MemSpace::Gpu) return in;
+    if (in->space == MemSpace::Gpu || in->cpu.empty()) return in;
 
-    WgpuContext* ctx = WgpuContext::instance();
-    // Without a device the frame stays on the CPU and passes through.
-    if (!ctx || ctx->broken() || in->cpu.empty()) return in;
-
+    WgpuContext& ctx = WgpuContext::require();
     const cv::Mat& src = in->cpu.isContinuous() ? in->cpu : in->cpu.clone();
 
     auto out = std::make_shared<Frame>(*in);
     out->wgpu = std::make_shared<WgpuMat>();
-    wgpuUpload(*ctx, src, *out->wgpu);
+    wgpuUpload(ctx, src, *out->wgpu);
     out->cpu.release();
     out->space = MemSpace::Gpu;
     return out;

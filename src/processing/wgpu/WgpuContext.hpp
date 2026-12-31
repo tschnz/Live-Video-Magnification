@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 #include <webgpu/webgpu_cpp.h>
@@ -47,6 +48,12 @@ public:
     // Brought up on first use; nullptr when WebGPU is unusable.
     static WgpuContext* instance();
 
+    // Like instance(), but throws when there is no working device.
+    static WgpuContext& require();
+
+    // True once the device failed to come up or broke. Does not bring it up.
+    static bool failed();
+
     wgpu::Instance& inst() { return instance_; }
     wgpu::Device& device() { return device_; }
     wgpu::Queue& queue() { return queue_; }
@@ -60,7 +67,7 @@ public:
     // Blocks until all submitted work has completed.
     bool drain();
 
-    // Set on device loss or an uncaptured error; frames then pass through unprocessed.
+    // Set on device loss or an uncaptured error, for good.
     bool broken() const { return broken_; }
     std::string lastError() const {
         std::lock_guard<std::mutex> lock(errMutex_);
@@ -80,6 +87,8 @@ private:
 
     std::mutex pipelineMutex_;
     std::unordered_map<int, wgpu::ComputePipeline> pipelines_;
+
+    void markBroken(std::string_view message);
 
     std::atomic<bool> broken_{false};
     mutable std::mutex errMutex_;

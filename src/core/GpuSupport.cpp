@@ -1,5 +1,7 @@
 #include "core/GpuSupport.hpp"
 
+#include "processing/wgpu/WgpuContext.hpp"
+
 #include <webgpu/webgpu_cpp.h>
 
 #include <cstdint>
@@ -173,6 +175,7 @@ bool hasUsableWebGpu() {
 
 const char* gpuUnavailableReason() {
     if (!hasUsableWebGpu()) return "no usable WebGPU (Dawn) device detected";
+    if (WgpuContext::failed()) return "the device stopped working, restart LiViM to use it again";
     return nullptr;
 }
 

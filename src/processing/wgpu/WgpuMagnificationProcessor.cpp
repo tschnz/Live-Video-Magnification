@@ -18,10 +18,9 @@ void WgpuMagnificationProcessor::reset() {
 
 FrameRef WgpuMagnificationProcessor::process(const FrameRef& in, const ProcessorConfig& cfg) {
     const MagnificationParams& p = cfg.magnification;
-    WgpuContext* ctx = WgpuContext::instance();
 
-    const bool runnable = p.mode != MagnificationMode::None && ctx && !ctx->broken() &&
-                          in->space == MemSpace::Gpu && in->wgpu && !in->wgpu->empty() &&
+    const bool runnable = p.mode != MagnificationMode::None && in->space == MemSpace::Gpu &&
+                          in->wgpu && !in->wgpu->empty() &&
                           (in->wgpu->channels == 1 || in->wgpu->channels == 3);
     if (!runnable) {
         if (tracker_.mode != MagnificationMode::None) {
@@ -33,6 +32,7 @@ FrameRef WgpuMagnificationProcessor::process(const FrameRef& in, const Processor
         return in;
     }
 
+    WgpuContext& ctx = WgpuContext::require();
     const cv::Size size = in->wgpu->size();
     const int maxLevels = calculateMaxLevels(size);
     if (maxLevels < 1) return in;
@@ -48,11 +48,11 @@ FrameRef WgpuMagnificationProcessor::process(const FrameRef& in, const Processor
     WgpuMat out8u;
     bool produced = false;
     if (p.mode == MagnificationMode::Laplace)
-        produced = wgpu_magcore::magnifyMotionWgpu(*ctx, *in->wgpu, p, levels, motion_, out8u);
+        produced = wgpu_magcore::magnifyMotionWgpu(ctx, *in->wgpu, p, levels, motion_, out8u);
     else if (p.mode == MagnificationMode::Color)
-        produced = wgpu_magcore::magnifyColorWgpu(*ctx, *in->wgpu, p, levels, color_, out8u);
+        produced = wgpu_magcore::magnifyColorWgpu(ctx, *in->wgpu, p, levels, color_, out8u);
     else
-        produced = wgpu_magcore::magnifyRieszWgpu(*ctx, *in->wgpu, p, levels, riesz_, out8u);
+        produced = wgpu_magcore::magnifyRieszWgpu(ctx, *in->wgpu, p, levels, riesz_, out8u);
     if (!produced) return in;
 
     auto out = std::make_shared<Frame>(*in);

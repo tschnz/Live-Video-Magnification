@@ -6,7 +6,7 @@
 
 namespace livim {
 
-// GPU counterpart of MagnificationProcessor. Passes the frame through when there is no usable device.
+// GPU counterpart of MagnificationProcessor. Throws when the device has failed.
 class WgpuMagnificationProcessor : public IProcessor {
 public:
     MemSpace inputSpace() const override { return MemSpace::Gpu; }
