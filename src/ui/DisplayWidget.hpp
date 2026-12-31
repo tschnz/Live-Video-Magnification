@@ -16,6 +16,7 @@ class QOpenGLShaderProgram;
 class QRubberBand;
 class QMouseEvent;
 class QLabel;
+class QShowEvent;
 
 namespace livim {
 
@@ -55,6 +56,7 @@ protected:
     void initializeGL() override;
     void resizeGL(int w, int h) override;
     void paintGL() override;
+    void showEvent(QShowEvent* e) override;
 
     void mousePressEvent(QMouseEvent* e) override;
     void mouseMoveEvent(QMouseEvent* e) override;
@@ -86,6 +88,7 @@ private:
     LatestFrameMailbox* mailbox_ = nullptr;
     Instrumentation* instr_ = nullptr;
 
+    bool glReady_ = false;
     QTimer* presentTimer_ = nullptr;
     QOpenGLShaderProgram* program_ = nullptr;
     QOpenGLVertexArrayObject vao_;
@@ -100,7 +103,7 @@ private:
 
     // Drawing text with QPainter would conflict with our GL state.
     QLabel* paneLabel_[2] = {nullptr, nullptr};
-    QLabel* noSourceHint_ = nullptr;
+    QLabel* hint_ = nullptr; // no source, or no OpenGL
 
     // Layout the labels were last positioned for.
     int labelLayoutW_ = -1, labelLayoutH_ = -1, labelLayoutMode_ = -1;

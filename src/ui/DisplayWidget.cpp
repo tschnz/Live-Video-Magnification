@@ -9,6 +9,7 @@
 #include <QOpenGLFunctions>
 #include <QOpenGLShaderProgram>
 #include <QRubberBand>
+#include <QShowEvent>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -74,12 +75,13 @@ DisplayWidget::DisplayWidget(QWidget* parent) : QOpenGLWidget(parent) {
         lbl->hide();
     }
 
-    noSourceHint_ = new QLabel(QStringLiteral("No video loaded or camera opened"), this);
-    noSourceHint_->setAttribute(Qt::WA_TransparentForMouseEvents);
-    noSourceHint_->setStyleSheet("color: rgb(170,170,170); background-color: rgba(0,0,0,150);"
+    hint_ = new QLabel(QStringLiteral("No video loaded or camera opened"), this);
+    hint_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    hint_->setAlignment(Qt::AlignCenter);
+    hint_->setStyleSheet("color: rgb(170,170,170); background-color: rgba(0,0,0,150);"
                                  " padding: 2px 6px; border-radius: 3px;");
     auto* hintLayout = new QVBoxLayout(this);
-    hintLayout->addWidget(noSourceHint_, 0, Qt::AlignCenter);
+    hintLayout->addWidget(hint_, 0, Qt::AlignCenter);
 }
 
 DisplayWidget::~DisplayWidget() {
@@ -107,7 +109,8 @@ void DisplayWidget::initializeGL() {
     };
     LIVIM_LOG_INFO("OpenGL " << glString(GL_VERSION) << ", " << glString(GL_RENDERER) << ", "
                              << glString(GL_VENDOR));
-    if (!initializeOpenGLFunctions()) LIVIM_LOG_ERROR("OpenGL 3.3 is not available");
+    glReady_ = initializeOpenGLFunctions();
+    if (!glReady_) return;
     glClearColor(0.f, 0.f, 0.f, 1.f);
 
     program_ = new QOpenGLShaderProgram(this);
@@ -238,7 +241,17 @@ int DisplayWidget::layoutPanes(Pane panes[2]) const {
     return 0;
 }
 
+void DisplayWidget::showEvent(QShowEvent* e) {
+    QOpenGLWidget::showEvent(e);
+    // Qt has called initializeGL() by now, unless it could not create a context.
+    if (glReady_) return;
+    LIVIM_LOG_ERROR("OpenGL 3.3 is not available");
+    hint_->setText(QStringLiteral("Cannot show video: OpenGL 3.3 is not available.\nUpdate the graphics driver."));
+    hint_->show();
+}
+
 void DisplayWidget::paintGL() {
+    if (!glReady_) return;
     const qreal dpr = devicePixelRatioF();
     const int fbW = static_cast<int>(width() * dpr);
     const int fbH = static_cast<int>(height() * dpr);
@@ -324,7 +337,7 @@ void DisplayWidget::setViewMode(ViewMode mode) {
 }
 
 void DisplayWidget::setNoSourceHintVisible(bool visible) {
-    noSourceHint_->setVisible(visible);
+    hint_->setVisible(visible || !glReady_);
 }
 
 QRectF DisplayWidget::letterboxRect(const QRectF& region) const {
