@@ -1,105 +1,71 @@
 #!/usr/bin/env bash
-# Build a portable AppImage of `livim` via linuxdeploy + linuxdeploy-plugin-qt.
+# Build a portable AppImage of `livim` from the tree that `cmake --install` produces for .deb and .rpm.
 # glibc floor: the AppImage bundles everything except glibc and GPU/GL drivers, so build on the
 # oldest distro you want to support (e.g. an Ubuntu 22.04 container).
 #
 # Usage: packaging/make-appimage.sh [<build-preset-dir> [<config>]]   (defaults: build/gcc Release)
-# Overrides: BUILD_DIR, CONFIG, QMAKE, OUTPUT.
+# Needs patchelf and zsync. Overrides: OUTPUT, VERSION.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG_DIR="$REPO_ROOT/packaging"
-ASSETS_DIR="$PKG_DIR/assets"
-TOOLS_DIR="$PKG_DIR/.tools"
-DIST_DIR="$REPO_ROOT/dist"
+ASSETS_DIR="$REPO_ROOT/packaging/assets"
+TOOLS_DIR="$REPO_ROOT/packaging/.tools"
+BUILD_DIR="$REPO_ROOT/${1:-build/gcc}"
+CONFIG="${2:-Release}"
+APPDIR="$BUILD_DIR/AppDir"
 
-BUILD_DIR="${BUILD_DIR:-$REPO_ROOT/${1:-build/gcc}}"
-CONFIG="${CONFIG:-${2:-Release}}"
-VCPKG_TREE="$REPO_ROOT/build/vcpkg_installed"
-# Target tree we bundle from (dynamic-linkage Qt + .so plugins).
-VCPKG_INSTALLED="${VCPKG_INSTALLED:-$VCPKG_TREE/x64-linux-dynamic}"
+[ "$(uname -m)" = x86_64 ] || { echo "error: only x86_64 is supported"; exit 1; }
+command -v zsyncmake >/dev/null || { echo "error: zsyncmake not found (install zsync)"; exit 1; }
+[ -x "$BUILD_DIR/$CONFIG/livim" ] || { echo "error: no livim binary in $BUILD_DIR/$CONFIG (build it first, e.g. cmake --build --preset gcc-app)"; exit 1; }
 
-BIN="$BUILD_DIR/$CONFIG/livim"
-[ -x "$BIN" ] || { echo "error: livim binary not found at $BIN (build it first, e.g. cmake --build --preset gcc-app)"; exit 1; }
+VERSION="${VERSION:-$(sed -n 's/^[[:space:]]*project([[:space:]]*LiViM[[:space:]]\+VERSION[[:space:]]\+\([0-9.]\+\).*/\1/p' "$REPO_ROOT/CMakeLists.txt" | head -1)}"
+[ -n "$VERSION" ] || { echo "error: could not read version from CMakeLists.txt (set VERSION=...)"; exit 1; }
+OUT_FILE="${OUTPUT:-$REPO_ROOT/dist/LiViM-$VERSION-x86_64.AppImage}"
 
-# linuxdeploy-plugin-qt needs a qmake whose `-query` reports the bundled tree's paths; run the
-# vcpkg qmake6 through a shim qt.conf pinned to the dynamic target tree.
-if [ -z "${QMAKE:-}" ]; then
-    HOST_QMAKE="$(find "$VCPKG_TREE" -path '*/tools/Qt6/bin/qmake6' -type f 2>/dev/null | head -1)"
-    [ -x "$HOST_QMAKE" ] || { echo "error: no host qmake6 found under $VCPKG_TREE (configure first); or set QMAKE=..."; exit 1; }
-    HOST_TREE="$(cd "$(dirname "$HOST_QMAKE")/../../.." && pwd)"   # <tree> from <tree>/tools/Qt6/bin
-    SHIM="$BUILD_DIR/.qmake-shim"
-    mkdir -p "$SHIM"
-    cp -f "$HOST_QMAKE" "$SHIM/qmake"
-    # Copying qmake breaks its $ORIGIN-relative RPATH; re-point the copy at the target tree.
-    command -v patchelf >/dev/null || { echo "error: patchelf not found (required to relink the qmake shim)"; exit 1; }
-    patchelf --set-rpath "$VCPKG_INSTALLED/lib" "$SHIM/qmake"
-    cat > "$SHIM/qt.conf" <<EOF
-[Paths]
-Prefix=$VCPKG_INSTALLED
-Headers=include/Qt6/
-Libraries=lib
-Plugins=Qt6/plugins
-Qml2Imports=Qt6/qml
-ArchData=share/Qt6
-Data=share/Qt6
-Binaries=bin
-LibraryExecutables=tools/Qt6/bin
-HostPrefix=$HOST_TREE
-HostData=share/Qt6
-HostBinaries=tools/Qt6/bin
-EOF
-    QMAKE="$SHIM/qmake"
-fi
-[ -x "$QMAKE" ] || { echo "error: qmake not found at $QMAKE (set QMAKE=...)"; exit 1; }
-
-mkdir -p "$TOOLS_DIR"
-fetch_tool() { # <name> <url> -> tool path on stdout
+# Dated releases with checksums: the `continuous` builds of these projects change without notice.
+fetch_tool() { # <name> <sha256> <url> -> tool path on stdout
     local out="$TOOLS_DIR/$1"
-    if [ ! -x "$out" ]; then
-        echo "-- fetching $1" >&2
-        curl -fSL "$2" -o "$out"
+    if ! echo "$2  $out" | sha256sum --check --status 2>/dev/null; then
+        mkdir -p "$TOOLS_DIR"
+        curl -fsSL --retry 3 "$3" -o "$out"
+        echo "$2  $out" | sha256sum --check --quiet >&2
         chmod +x "$out"
     fi
     echo "$out"
 }
-ARCH="$(uname -m)"
-LINUXDEPLOY="$(fetch_tool linuxdeploy-$ARCH.AppImage \
-    "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$ARCH.AppImage")"
-fetch_tool linuxdeploy-plugin-qt-$ARCH.AppImage \
-    "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-$ARCH.AppImage" >/dev/null
-export PATH="$TOOLS_DIR:$PATH"
+LINUXDEPLOY="$(fetch_tool linuxdeploy-20251107-x86_64.AppImage \
+    c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d \
+    https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage)"
+APPIMAGETOOL="$(fetch_tool appimagetool-1.9.1-x86_64.AppImage \
+    ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 \
+    https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage)"
+RUNTIME="$(fetch_tool runtime-20251108-x86_64 \
+    2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d \
+    https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64)"
 
-APPDIR="$BUILD_DIR/AppDir"
+export APPIMAGE_EXTRACT_AND_RUN=1   # the tools are AppImages themselves; containers have no FUSE
+
 rm -rf "$APPDIR"
-mkdir -p "$APPDIR/usr/bin"
-cp "$BIN" "$APPDIR/usr/bin/livim"
+cmake --install "$BUILD_DIR" --config "$CONFIG" --prefix "$APPDIR/usr" --strip
+install -Dm644 -t "$APPDIR/usr/share/metainfo" "$ASSETS_DIR/io.github.tschnz.livim.metainfo.xml"
 
-# Bundle the Wayland plugin set in addition to the auto-detected xcb platform plugin.
-export QMAKE
-export EXTRA_PLATFORM_PLUGINS="libqwayland.so"
-export EXTRA_QT_PLUGINS="wayland-decoration-client;wayland-graphics-integration-client;wayland-shell-integration"
-
-mkdir -p "$DIST_DIR"
-
-# Output name matches CPack's scheme: <Name>-<Version>-Linux-<arch>.AppImage (version from
-# CMakeLists' project(... VERSION ...); override with VERSION=...).
-VERSION="${VERSION:-$(sed -n 's/^[[:space:]]*project([[:space:]]*LiViM[[:space:]]\+VERSION[[:space:]]\+\([0-9.]\+\).*/\1/p' "$REPO_ROOT/CMakeLists.txt" | head -1)}"
-[ -n "$VERSION" ] || { echo "error: could not read version from CMakeLists.txt (set VERSION=...)"; exit 1; }
-case "$ARCH" in
-    aarch64) NAME_ARCH="arm64" ;;
-    *)       NAME_ARCH="$ARCH" ;;
-esac
-OUT_FILE="${OUTPUT:-$DIST_DIR/LiViM-$VERSION-Linux-$NAME_ARCH.AppImage}"
-# Newer linuxdeploy-plugin-appimage reads $LDAI_OUTPUT, older $OUTPUT — set both.
-export OUTPUT="$OUT_FILE"
-export LDAI_OUTPUT="$OUT_FILE"
-
+# Adds the system libraries that .deb declares as dependencies instead (xcb, xkbcommon).
 "$LINUXDEPLOY" --appdir "$APPDIR" \
     --executable "$APPDIR/usr/bin/livim" \
+    --deploy-deps-only "$APPDIR/usr/Qt6/plugins" \
     --desktop-file "$ASSETS_DIR/livim.desktop" \
-    --icon-file "$ASSETS_DIR/livim.png" \
-    --plugin qt \
-    --output appimage
+    --icon-file "$ASSETS_DIR/livim.png"
 
+# AppImages take these from the system: https://github.com/AppImageCommunity/pkg2appimage/blob/master/excludelist
+rm -f "$APPDIR"/usr/lib/lib{expat,fontconfig,freetype,harfbuzz,z}.so*
+
+# AppImageUpdate looks for the .zsync next to the AppImage of the latest GitHub release.
+# appimagetool writes the .zsync into the working directory.
+mkdir -p "$(dirname "$OUT_FILE")"
+cd "$(dirname "$OUT_FILE")"
+VERSION="$VERSION" "$APPIMAGETOOL" --runtime-file "$RUNTIME" \
+    --updateinformation "gh-releases-zsync|tschnz|Live-Video-Magnification|latest|LiViM-*-x86_64.AppImage.zsync" \
+    "$APPDIR" "$OUT_FILE"
+
+[ -f "$OUT_FILE.zsync" ] || { echo "error: $OUT_FILE.zsync was not generated"; exit 1; }
 echo "done -> $OUT_FILE"

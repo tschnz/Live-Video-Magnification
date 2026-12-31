@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.tschnz.livim</id>
+  <name>LiViM</name>
+  <summary>Live video motion and color magnification</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <developer id="io.github.tschnz">
+    <name>tschnz</name>
+  </developer>
+  <description>
+    <p>
+      LiViM amplifies motion and color changes too subtle to see by eye, live from a webcam or a
+      video file. It implements the MIT CSAIL Eulerian video magnification techniques.
+    </p>
+    <ul>
+      <li>Motion magnification with a Laplacian or a phase-based Riesz pyramid</li>
+      <li>Color magnification, for example to show blood flow</li>
+      <li>Processed, original, side-by-side and top/bottom views</li>
+      <li>CPU or GPU engine, switchable during playback</li>
+      <li>Export to MP4, AVI or lossless MKV</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">livim.desktop</launchable>
+  <url type="homepage">https://github.com/tschnz/Live-Video-Magnification</url>
+  <url type="bugtracker">https://github.com/tschnz/Live-Video-Magnification/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Motion magnification of a video file, light theme</caption>
+      <image>https://raw.githubusercontent.com/tschnz/Live-Video-Magnification/main/img/livim_light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Motion magnification of a video file, dark theme</caption>
+      <image>https://raw.githubusercontent.com/tschnz/Live-Video-Magnification/main/img/livim_dark.png</image>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+</component>
